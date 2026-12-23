@@ -9,6 +9,28 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // Serve /admin cleanly in dev and preview without interfering with /
+      {
+        name: 'admin-route-rewrite',
+        configureServer(server) {
+          server.middlewares.use((req, _res, next) => {
+            const url = req.url?.split('?')[0] ?? '';
+            if (url === '/admin' || url === '/admin/') {
+              req.url = '/admin/index.html';
+            }
+            next();
+          });
+        },
+        configurePreviewServer(server) {
+          server.middlewares.use((req, _res, next) => {
+            const url = req.url?.split('?')[0] ?? '';
+            if (url === '/admin' || url === '/admin/') {
+              req.url = '/admin/index.html';
+            }
+            next();
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -28,6 +50,14 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          admin: path.resolve(__dirname, 'admin/index.html'),
+        },
+      },
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {

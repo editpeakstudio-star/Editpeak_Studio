@@ -212,6 +212,10 @@
     });
   }
 
+  window.epSetupVimeoPlayers = () => {
+    loadVimeo(setupPlayers);
+  };
+
   loadVimeo(() => {
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", setupPlayers);
