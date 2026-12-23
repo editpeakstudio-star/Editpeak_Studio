@@ -1,0 +1,6 @@
+{
+  "name": "EditPeak Studio",
+  "description": "EditPeak Studio — Premium video editing, motion design and cinematic storytelling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
