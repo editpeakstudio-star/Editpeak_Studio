@@ -1176,7 +1176,10 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  const port = Number(process.env.PORT) || 3000;
+  const port =
+    process.env.NODE_ENV === 'production'
+      ? Number(process.env.PORT) || 3000
+      : Number(process.env.APP_PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`EditPeak Studio server running on http://0.0.0.0:${port}`);
   });

@@ -44,14 +44,21 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T
   });
 
   const contentType = response.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await response.json() : null;
+  const data = contentType.includes('application/json') ? await response.json().catch(() => null) : null;
 
   if (!response.ok) {
     const message =
-      data && typeof data.error === 'string'
-        ? data.error
+      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+        ? String((data as { error: string }).error)
         : `Request failed (${response.status}).`;
     throw new ApiError(message, response.status);
+  }
+
+  if (data === null || typeof data !== 'object') {
+    throw new ApiError(
+      'Unexpected server response. Ensure the EditPeak Studio Express backend is running.',
+      response.status
+    );
   }
 
   return data as T;

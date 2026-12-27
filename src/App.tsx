@@ -96,6 +96,7 @@ export default function App() {
   const [suggestedEmail, setSuggestedEmail] = useState<string | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [authError, setAuthError] = useState('');
   const [sessionExpired, setSessionExpired] = useState(false);
 
   const [section, setSection] = useState<AdminSection>('overview');
@@ -158,14 +159,21 @@ export default function App() {
     getAuthStatus()
       .then((status) => {
         if (!active) return;
-        setConfigured(status.configured);
-        setEnvPasswordLocked(status.envPasswordLocked);
-        setSuggestedEmail(status.suggestedEmail);
-        setAuthenticated(status.authenticated);
-        setAdminEmail(status.email);
+        if (!status || typeof status !== 'object') {
+          setAuthError('Unable to reach authentication server.');
+          setAuthenticated(false);
+          return;
+        }
+        setAuthError('');
+        setConfigured(Boolean(status.configured));
+        setEnvPasswordLocked(Boolean(status.envPasswordLocked));
+        setSuggestedEmail(typeof status.suggestedEmail === 'string' ? status.suggestedEmail : null);
+        setAuthenticated(Boolean(status.authenticated));
+        setAdminEmail(typeof status.email === 'string' ? status.email : null);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
+        setAuthError(err instanceof Error ? err.message : 'Unable to reach authentication server.');
         setAuthenticated(false);
       })
       .finally(() => {
@@ -487,8 +495,10 @@ export default function App() {
         loading={authLoading}
         suggestedEmail={suggestedEmail}
         sessionExpired={sessionExpired}
+        initialError={authError}
         onClearSessionExpired={() => setSessionExpired(false)}
         onAuthenticated={(email, locked) => {
+          setAuthError('');
           setConfigured(true);
           setEnvPasswordLocked(locked);
           setAdminEmail(email);

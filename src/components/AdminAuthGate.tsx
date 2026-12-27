@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw } from 'lucide-react';
 import { loginAdmin, setupInitialAdmin } from '../lib/adminApi';
 
@@ -7,6 +7,7 @@ interface AdminAuthGateProps {
   loading: boolean;
   suggestedEmail: string | null;
   sessionExpired: boolean;
+  initialError?: string;
   onAuthenticated: (email: string, envPasswordLocked: boolean) => void;
   onClearSessionExpired: () => void;
 }
@@ -18,6 +19,7 @@ export function AdminAuthGate({
   loading,
   suggestedEmail,
   sessionExpired,
+  initialError = '',
   onAuthenticated,
   onClearSessionExpired,
 }: AdminAuthGateProps) {
@@ -25,8 +27,20 @@ export function AdminAuthGate({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
+
+  useEffect(() => {
+    if (!configured && suggestedEmail && !email) {
+      setEmail(suggestedEmail);
+    }
+  }, [configured, suggestedEmail, email]);
 
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
@@ -42,8 +56,11 @@ export function AdminAuthGate({
     setBusy(true);
     try {
       const res = await loginAdmin(targetEmail, password);
+      if (!res || typeof res.email !== 'string') {
+        throw new Error('Unexpected login response from server.');
+      }
       setPassword('');
-      onAuthenticated(res.email, res.envPasswordLocked);
+      onAuthenticated(res.email, Boolean(res.envPasswordLocked));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid email or password.');
     } finally {
@@ -73,6 +90,9 @@ export function AdminAuthGate({
     setBusy(true);
     try {
       const res = await setupInitialAdmin(targetEmail, password);
+      if (!res || typeof res.email !== 'string') {
+        throw new Error('Unexpected setup response from server.');
+      }
       setPassword('');
       setConfirmPassword('');
       onAuthenticated(res.email, false);
