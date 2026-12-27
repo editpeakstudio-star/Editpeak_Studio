@@ -50,7 +50,8 @@ check(
   'Email spoofing blocked (email_verified == true required)',
   rulesText.includes('request.auth.token.email_verified == true') &&
     rulesText.includes("request.auth.token.email == 'editpeakstudio@gmail.com'") &&
-    !rulesText.includes('janusahani1990@gmail.com'),
+    !rulesText.includes('janusahani1990@gmail.com') &&
+    !rulesText.includes('pintukumar.official350@gmail.com'),
   'Bootstrapped admin email check must enforce email_verified == true and authorize only editpeakstudio@gmail.com.'
 );
 

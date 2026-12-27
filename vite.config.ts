@@ -14,18 +14,24 @@ export default defineConfig(() => {
         name: 'admin-route-rewrite',
         configureServer(server) {
           server.middlewares.use((req, _res, next) => {
-            const url = req.url?.split('?')[0] ?? '';
-            if (url === '/admin' || url === '/admin/') {
-              req.url = '/admin/index.html';
+            const rawUrl = req.url ?? '';
+            const qIndex = rawUrl.indexOf('?');
+            const pathname = qIndex >= 0 ? rawUrl.slice(0, qIndex) : rawUrl;
+            const search = qIndex >= 0 ? rawUrl.slice(qIndex) : '';
+            if (pathname === '/admin' || pathname === '/admin/') {
+              req.url = `/admin/index.html${search}`;
             }
             next();
           });
         },
         configurePreviewServer(server) {
           server.middlewares.use((req, _res, next) => {
-            const url = req.url?.split('?')[0] ?? '';
-            if (url === '/admin' || url === '/admin/') {
-              req.url = '/admin/index.html';
+            const rawUrl = req.url ?? '';
+            const qIndex = rawUrl.indexOf('?');
+            const pathname = qIndex >= 0 ? rawUrl.slice(0, qIndex) : rawUrl;
+            const search = qIndex >= 0 ? rawUrl.slice(qIndex) : '';
+            if (pathname === '/admin' || pathname === '/admin/') {
+              req.url = `/admin/index.html${search}`;
             }
             next();
           });

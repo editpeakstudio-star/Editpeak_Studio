@@ -1,14 +1,19 @@
 import { initializeApp } from 'firebase/app';
 import {
+  ActionCodeSettings,
   browserSessionPersistence,
   getAuth,
-  GoogleAuthProvider,
   setPersistence,
 } from 'firebase/auth';
 import { doc, getDocFromServer, initializeFirestore, memoryLocalCache } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'editpeakstudio@gmail.com';
+export const PRODUCTION_ADMIN_URL = 'https://editpeak-studio.web.app/admin';
+export const AUTH_ACTION_CODE_SETTINGS: ActionCodeSettings = {
+  url: PRODUCTION_ADMIN_URL,
+  handleCodeInApp: false,
+};
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 
@@ -34,9 +39,6 @@ export const auth = getAuth(app);
 void setPersistence(auth, browserSessionPersistence).catch((err) => {
   console.warn('Could not apply session persistence:', err);
 });
-
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',

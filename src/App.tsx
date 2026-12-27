@@ -100,6 +100,8 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutDashboard
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
+  const [authBlockReason, setAuthBlockReason] = useState<'unauthorized-email' | 'password-required' | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [section, setSection] = useState<AdminSection>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -147,6 +149,7 @@ export default function App() {
     setCurrentUser(user);
     if (!user) {
       setAuthStatus('signed-out');
+      setAuthBlockReason(null);
       setVideos([]);
       setProjects([]);
       setServices([]);
@@ -155,12 +158,24 @@ export default function App() {
       return;
     }
 
+    setSessionExpired(false);
+
+    // Admin Panel strictly accepts Email/Password sessions only.
+    const usesPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
+    if (!usesPasswordProvider) {
+      setAuthBlockReason('password-required');
+      setAuthStatus('unauthorized');
+      return;
+    }
+
     if (!user.emailVerified) {
+      setAuthBlockReason(null);
       setAuthStatus('unverified');
       return;
     }
 
     const authorized = await checkUserIsAdmin(user.uid, user.email, user.emailVerified);
+    setAuthBlockReason(authorized ? null : 'unauthorized-email');
     setAuthStatus(authorized ? 'authorized' : 'unauthorized');
   }, []);
 
@@ -182,12 +197,14 @@ export default function App() {
   useEffect(() => {
     if (authStatus !== 'authorized') return;
     let timer = window.setTimeout(() => {
+      setSessionExpired(true);
       void signOut(auth);
     }, IDLE_TIMEOUT_MS);
 
     const resetTimer = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        setSessionExpired(true);
         void signOut(auth);
       }, IDLE_TIMEOUT_MS);
     };
@@ -508,6 +525,9 @@ export default function App() {
       <AdminAuthGate
         currentUser={currentUser}
         authStatus={authStatus}
+        authBlockReason={authBlockReason}
+        sessionExpired={sessionExpired}
+        onClearSessionExpired={() => setSessionExpired(false)}
         onRefreshUser={handleRefreshUser}
       />
     );
