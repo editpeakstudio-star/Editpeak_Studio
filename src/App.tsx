@@ -1,64 +1,117 @@
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Briefcase,
   Database,
-  Download,
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   Film,
+  Layers,
   LayoutDashboard,
-  Lock,
+  LogOut,
   Menu,
   Pencil,
   Plus,
-  RotateCcw,
+  RefreshCw,
   Search,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import {
-  createVideo,
-  deleteVideo,
-  exportVideosAsJson,
-  loadVideos,
-  moveVideo,
+  addAdminRecord,
+  checkUserIsAdmin,
+  commitVideoOrder,
+  createProjectDoc,
+  createServiceDoc,
+  createVideoDoc,
+  deleteProjectDoc,
+  deleteServiceDoc,
+  deleteVideoDoc,
+  getMainSiteContent,
+  importVideosToFirestore,
+  listAdminProjects,
+  listAdmins,
+  listAdminServices,
+  listAdminVideos,
+  migrateLegacyVideosToFirestore,
+  removeAdminRecord,
+  saveMainSiteContent,
+  seedDefaultPortfolioContent,
+  toggleProjectVisibilityDoc,
+  toggleServiceVisibilityDoc,
+  toggleVideoVisibilityDoc,
+  updateProjectDoc,
+  updateServiceDoc,
+  updateVideoDoc,
+} from './lib/firestoreRepo';
+import {
+  auth,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  getReadableErrorMessage,
+  testConnection,
+} from './lib/firebase';
+import {
+  clearLegacyLocalVideos,
+  LegacyLocalVideo,
   parseImportedVideosJson,
-  reorderVideosById,
-  resetDefaultVideos,
-  saveVideos,
-  toggleVideoStatus,
-  updateVideo,
-} from './lib/portfolioStorage';
-import { clearLocalLock } from './lib/localLock';
+  readLegacyLocalVideos,
+} from './lib/legacyLocalStorage';
 import { formatShortDate, getVideoPlatformLabel } from './lib/videoUtils';
-import { PORTFOLIO_STORAGE_KEY, PortfolioVideo, VideoFormData } from './types/video';
-import { AdminAccessGate } from './components/AdminAccessGate';
+import {
+  AdminRecord,
+  PortfolioProject,
+  PortfolioVideo,
+  ProjectFormData,
+  ServiceFormData,
+  SiteContentData,
+  StudioService,
+  VideoFormData,
+} from './types/video';
+import { AdminAuthGate } from './components/AdminAuthGate';
+import { AdminSettingsPanel } from './components/AdminSettingsPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { ProjectsManager } from './components/ProjectsManager';
+import { ServicesManager } from './components/ServicesManager';
+import { SiteContentEditor } from './components/SiteContentEditor';
 import { VideoFormModal } from './components/VideoFormModal';
 import { VideoOrderList } from './components/VideoOrderList';
 import { VideoThumbnail } from './components/VideoThumbnail';
 
-type AdminSection = 'overview' | 'videos' | 'order' | 'data';
+type AdminSection = 'overview' | 'videos' | 'projects' | 'services' | 'content' | 'order' | 'data';
 type StatusFilter = 'all' | 'visible' | 'hidden';
+type AuthStatus = 'loading' | 'signed-out' | 'unverified' | 'unauthorized' | 'authorized';
+
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes inactivity sign-out
 
 const NAV_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'videos', label: 'Videos', icon: Film },
+  { id: 'projects', label: 'Projects', icon: Briefcase },
+  { id: 'services', label: 'Services', icon: Layers },
+  { id: 'content', label: 'Site Content', icon: FileText },
   { id: 'order', label: 'Order & Preview', icon: ArrowUpDown },
-  { id: 'data', label: 'Data & Backup', icon: Database },
+  { id: 'data', label: 'Data & Security', icon: Database },
 ];
 
 export default function App() {
-  // Unlocked state lives strictly in memory — never stored in LocalStorage or sessionStorage.
-  const [unlocked, setUnlocked] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [section, setSection] = useState<AdminSection>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [videos, setVideos] = useState<PortfolioVideo[]>(() => loadVideos());
+  const [loadingData, setLoadingData] = useState(false);
+  const [videos, setVideos] = useState<PortfolioVideo[]>([]);
+  const [projects, setProjects] = useState<PortfolioProject[]>([]);
+  const [services, setServices] = useState<StudioService[]>([]);
+  const [siteContent, setSiteContent] = useState<SiteContentData | null>(null);
+  const [admins, setAdmins] = useState<AdminRecord[]>([]);
+  const [legacyVideos, setLegacyVideos] = useState<LegacyLocalVideo[]>(() => readLegacyLocalVideos());
+
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -66,38 +119,123 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState<PortfolioVideo | null>(null);
   const [videoToDelete, setVideoToDelete] = useState<PortfolioVideo | null>(null);
-  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
-  const [confirmClearLockOpen, setConfirmClearLockOpen] = useState(false);
+  const [projectToDelete, setProjectToDelete] = useState<PortfolioProject | null>(null);
+  const [serviceToDelete, setServiceToDelete] = useState<StudioService | null>(null);
+  const [confirmClearLegacy, setConfirmClearLegacy] = useState(false);
 
   const [toast, setToast] = useState<{ message: string; tone: 'info' | 'error' } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  function showToast(message: string, tone: 'info' | 'error' = 'info') {
+  const showToast = useCallback((message: string, tone: 'info' | 'error' = 'info') => {
     setToast({ message, tone });
-  }
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3200);
+    const timer = window.setTimeout(() => setToast(null), 3600);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Keep admin tabs synchronized if LocalStorage changes in another tab.
+  // Verify Firestore reachability once an authorized admin session opens.
   useEffect(() => {
-    function handleStorage(event: StorageEvent) {
-      if (event.key === PORTFOLIO_STORAGE_KEY) {
-        setVideos(loadVideos());
-      }
+    if (authStatus === 'authorized') {
+      void testConnection();
     }
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+  }, [authStatus]);
+
+  // Auth Readiness & Server-Verified Role Gate
+  const evaluateUser = useCallback(async (user: User | null) => {
+    setCurrentUser(user);
+    if (!user) {
+      setAuthStatus('signed-out');
+      setVideos([]);
+      setProjects([]);
+      setServices([]);
+      setSiteContent(null);
+      setAdmins([]);
+      return;
+    }
+
+    if (!user.emailVerified) {
+      setAuthStatus('unverified');
+      return;
+    }
+
+    const authorized = await checkUserIsAdmin(user.uid, user.email, user.emailVerified);
+    setAuthStatus(authorized ? 'authorized' : 'unauthorized');
   }, []);
 
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      void evaluateUser(user);
+    });
+    return unsubscribe;
+  }, [evaluateUser]);
+
+  const handleRefreshUser = useCallback(async () => {
+    if (!auth.currentUser) return;
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    await evaluateUser(auth.currentUser);
+  }, [evaluateUser]);
+
+  // Auto sign-out after 30 minutes of inactivity while authenticated.
+  useEffect(() => {
+    if (authStatus !== 'authorized') return;
+    let timer = window.setTimeout(() => {
+      void signOut(auth);
+    }, IDLE_TIMEOUT_MS);
+
+    const resetTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void signOut(auth);
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    const events = ['pointerdown', 'keydown', 'scroll'];
+    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((evt) => window.removeEventListener(evt, resetTimer));
+    };
+  }, [authStatus]);
+
+  // Fetch all admin-managed collections once authorized.
+  const refreshAllData = useCallback(async () => {
+    if (authStatus !== 'authorized') return;
+    setLoadingData(true);
+    try {
+      const [vidList, projList, svcList, contentDoc, adminList] = await Promise.all([
+        listAdminVideos(),
+        listAdminProjects(),
+        listAdminServices(),
+        getMainSiteContent(),
+        listAdmins(),
+      ]);
+      setVideos(vidList);
+      setProjects(projList);
+      setServices(svcList);
+      setSiteContent(contentDoc);
+      setAdmins(adminList);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Failed to load Firestore data.'), 'error');
+    } finally {
+      setLoadingData(false);
+    }
+  }, [authStatus, showToast]);
+
+  useEffect(() => {
+    if (authStatus === 'authorized') {
+      void refreshAllData();
+    }
+  }, [authStatus, refreshAllData]);
+
+  const isPrimaryAdmin =
+    Boolean(currentUser?.emailVerified) &&
+    currentUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
   const totalCount = videos.length;
-  const activeCount = useMemo(
-    () => videos.filter((v) => v.status === 'visible').length,
-    [videos]
-  );
+  const activeCount = useMemo(() => videos.filter((v) => v.status === 'visible').length, [videos]);
   const hiddenCount = totalCount - activeCount;
 
   const availableCategories = useMemo(() => {
@@ -134,84 +272,230 @@ export default function App() {
     setModalOpen(true);
   }
 
-  function handleSaveVideo(data: VideoFormData) {
+  async function handleSaveVideo(data: VideoFormData) {
     try {
       if (editingVideo) {
-        const next = updateVideo(videos, editingVideo.id, data);
-        setVideos(next);
+        await updateVideoDoc(editingVideo.id, data);
         showToast(`Updated "${data.title}".`);
       } else {
-        const next = createVideo(videos, data);
-        setVideos(next);
-        showToast(`Added "${data.title}" to portfolio.`);
+        await createVideoDoc(data, videos.length);
+        showToast(`Added "${data.title}" to Firestore.`);
       }
       setModalOpen(false);
       setEditingVideo(null);
+      setVideos(await listAdminVideos());
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not save video.', 'error');
+      showToast(getReadableErrorMessage(err, 'Could not save video.'), 'error');
     }
   }
 
-  function handleConfirmDelete() {
+  async function handleConfirmDeleteVideo() {
     if (!videoToDelete) return;
-    const next = deleteVideo(videos, videoToDelete.id);
-    setVideos(next);
-    showToast(`Deleted "${videoToDelete.title}".`);
-    setVideoToDelete(null);
+    try {
+      await deleteVideoDoc(videoToDelete.id);
+      showToast(`Deleted "${videoToDelete.title}".`);
+      setVideoToDelete(null);
+      setVideos(await listAdminVideos());
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Could not delete video.'), 'error');
+    }
   }
 
-  function handleToggleStatus(id: string) {
+  async function handleToggleVideoStatus(id: string) {
     const target = videos.find((v) => v.id === id);
-    const next = toggleVideoStatus(videos, id);
-    setVideos(next);
-    if (target) {
+    if (!target) return;
+    try {
+      await toggleVideoVisibilityDoc(id, target.status);
+      setVideos(await listAdminVideos());
       showToast(
         target.status === 'visible'
-          ? `"${target.title}" is now hidden from the public portfolio.`
-          : `"${target.title}" is now visible on the public portfolio.`
+          ? `"${target.title}" is now hidden from public visitors.`
+          : `"${target.title}" is now published publicly.`
       );
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Could not update visibility.'), 'error');
     }
   }
 
-  function handleMove(id: string, direction: 'up' | 'down') {
-    setVideos((prev) => moveVideo(prev, id, direction));
+  async function handleMoveVideo(id: string, direction: 'up' | 'down') {
+    const idx = videos.findIndex((v) => v.id === id);
+    if (idx === -1) return;
+    const target = direction === 'up' ? idx - 1 : idx + 1;
+    if (target < 0 || target >= videos.length) return;
+
+    const copy = [...videos];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(target, 0, moved);
+    setVideos(copy.map((v, i) => ({ ...v, order: i })));
+
+    try {
+      await commitVideoOrder(copy);
+      setVideos(await listAdminVideos());
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Could not reorder videos.'), 'error');
+      setVideos(await listAdminVideos());
+    }
   }
 
-  function handleReorderById(sourceId: string, targetId: string) {
-    setVideos((prev) => reorderVideosById(prev, sourceId, targetId));
-    showToast('Updated portfolio display order.');
+  async function handleReorderById(sourceId: string, targetId: string) {
+    const fromIdx = videos.findIndex((v) => v.id === sourceId);
+    const toIdx = videos.findIndex((v) => v.id === targetId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const copy = [...videos];
+    const [moved] = copy.splice(fromIdx, 1);
+    copy.splice(toIdx, 0, moved);
+    setVideos(copy.map((v, i) => ({ ...v, order: i })));
+
+    try {
+      await commitVideoOrder(copy);
+      setVideos(await listAdminVideos());
+      showToast('Updated display order in Firestore.');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Could not save order.'), 'error');
+      setVideos(await listAdminVideos());
+    }
   }
 
-  function handleResetDefaults() {
-    setVideos(resetDefaultVideos());
-    setConfirmResetOpen(false);
-    showToast('Restored the 8 default EditPeak Studio videos.');
+  // Projects handlers
+  async function handleCreateProject(data: ProjectFormData) {
+    await createProjectDoc(data, projects.length);
+    setProjects(await listAdminProjects());
+    showToast(`Added project "${data.title}".`);
   }
 
-  function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  async function handleUpdateProject(id: string, data: ProjectFormData) {
+    await updateProjectDoc(id, data);
+    setProjects(await listAdminProjects());
+    showToast(`Updated project "${data.title}".`);
+  }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const content = typeof reader.result === 'string' ? reader.result : '';
-        const imported = parseImportedVideosJson(content);
-        setVideos(saveVideos(imported));
-        showToast(`Imported ${imported.length} portfolio videos.`);
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Invalid JSON backup file.', 'error');
-      } finally {
-        if (fileInputRef.current) fileInputRef.current.value = '';
+  async function handleToggleProjectStatus(project: PortfolioProject) {
+    try {
+      await toggleProjectVisibilityDoc(project.id, project.status);
+      setProjects(await listAdminProjects());
+      showToast(
+        project.status === 'visible' ? 'Project hidden.' : 'Project published.'
+      );
+    } catch (err) {
+      showToast(getReadableErrorMessage(err), 'error');
+    }
+  }
+
+  async function handleConfirmDeleteProject() {
+    if (!projectToDelete) return;
+    try {
+      await deleteProjectDoc(projectToDelete.id);
+      setProjects(await listAdminProjects());
+      showToast(`Deleted project "${projectToDelete.title}".`);
+      setProjectToDelete(null);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err), 'error');
+    }
+  }
+
+  // Services handlers
+  async function handleCreateService(data: ServiceFormData) {
+    await createServiceDoc(data, services.length);
+    setServices(await listAdminServices());
+    showToast(`Added service "${data.title}".`);
+  }
+
+  async function handleUpdateService(id: string, data: ServiceFormData) {
+    await updateServiceDoc(id, data);
+    setServices(await listAdminServices());
+    showToast(`Updated service "${data.title}".`);
+  }
+
+  async function handleToggleServiceStatus(service: StudioService) {
+    try {
+      await toggleServiceVisibilityDoc(service.id, service.status);
+      setServices(await listAdminServices());
+      showToast(service.status === 'visible' ? 'Service hidden.' : 'Service published.');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err), 'error');
+    }
+  }
+
+  async function handleConfirmDeleteService() {
+    if (!serviceToDelete) return;
+    try {
+      await deleteServiceDoc(serviceToDelete.id);
+      setServices(await listAdminServices());
+      showToast(`Deleted service "${serviceToDelete.title}".`);
+      setServiceToDelete(null);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err), 'error');
+    }
+  }
+
+  // Site Content handler
+  async function handleSaveSiteContent(data: SiteContentData) {
+    await saveMainSiteContent(data);
+    setSiteContent(await getMainSiteContent());
+    showToast('Published site content updates to Firestore.');
+  }
+
+  // Migration, seed, import, admins
+  async function handleMigrateLegacy() {
+    try {
+      const migrated = await migrateLegacyVideosToFirestore(legacyVideos, videos);
+      setVideos(await listAdminVideos());
+      showToast(
+        migrated > 0
+          ? `Migrated ${migrated} video(s) safely into Firestore.`
+          : 'All LocalStorage videos already exist in Firestore.'
+      );
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Migration failed.'), 'error');
+    }
+  }
+
+  async function handleSeedDefaults() {
+    try {
+      const res = await seedDefaultPortfolioContent();
+      await refreshAllData();
+      if (res.videosSeeded === 0 && res.servicesSeeded === 0 && !res.siteContentSeeded) {
+        showToast('Collections already contain data — nothing overwritten.');
+      } else {
+        showToast(
+          `Seeded ${res.videosSeeded} videos, ${res.servicesSeeded} services${res.siteContentSeeded ? ', and site content' : ''}.`
+        );
       }
-    };
-    reader.readAsText(file);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Failed to seed defaults.'), 'error');
+    }
   }
 
-  function handleClearLock() {
-    clearLocalLock();
-    setConfirmClearLockOpen(false);
-    setUnlocked(false);
+  async function handleImportJson(rawContent: string) {
+    try {
+      const parsed = parseImportedVideosJson(rawContent);
+      const count = await importVideosToFirestore(parsed, videos.length);
+      setVideos(await listAdminVideos());
+      showToast(`Imported ${count} video(s) into Firestore.`);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Invalid JSON backup file.'), 'error');
+    }
+  }
+
+  async function handleAddAdmin(uid: string, email: string) {
+    await addAdminRecord(uid, email);
+    setAdmins(await listAdmins());
+    showToast(`Granted admin access to ${email}.`);
+  }
+
+  async function handleRemoveAdmin(uid: string) {
+    try {
+      await removeAdminRecord(uid);
+      setAdmins(await listAdmins());
+      showToast('Removed admin access.');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Could not remove admin.'), 'error');
+    }
+  }
+
+  async function handleSignOut() {
+    await signOut(auth);
   }
 
   function navigate(target: AdminSection) {
@@ -219,20 +503,28 @@ export default function App() {
     setMobileMenuOpen(false);
   }
 
-  if (!unlocked) {
-    return <AdminAccessGate onUnlock={() => setUnlocked(true)} />;
+  if (authStatus !== 'authorized') {
+    return (
+      <AdminAuthGate
+        currentUser={currentUser}
+        authStatus={authStatus}
+        onRefreshUser={handleRefreshUser}
+      />
+    );
   }
 
   const sectionTitleMap: Record<AdminSection, string> = {
     overview: 'Overview',
     videos: 'Manage Videos',
+    projects: 'Projects',
+    services: 'Services',
+    content: 'Site Content',
     order: 'Order & Preview',
-    data: 'Data & Backup',
+    data: 'Data & Security',
   };
 
   const sidebarContent = (
     <div className="flex flex-col h-full">
-      {/* Brand */}
       <div className="h-[60px] px-5 flex items-center justify-between border-b border-[#1E2636] shrink-0">
         <a
           href="/admin"
@@ -255,7 +547,6 @@ export default function App() {
         </button>
       </div>
 
-      {/* Navigation */}
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Admin navigation">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = section === id;
@@ -293,8 +584,13 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Bottom utilities */}
-      <div className="px-3 py-4 border-t border-[#1E2636] space-y-1 shrink-0">
+      <div className="px-3 py-4 border-t border-[#1E2636] space-y-2 shrink-0">
+        {currentUser?.email && (
+          <div className="px-3 pb-1">
+            <p className="text-xs font-medium text-[#D6DCE8] truncate">{currentUser.email}</p>
+            <p className="text-[11px] text-[#5C6678]">Verified admin session</p>
+          </div>
+        )}
         <a
           href="/"
           target="_blank"
@@ -306,11 +602,11 @@ export default function App() {
         </a>
         <button
           type="button"
-          onClick={() => setUnlocked(false)}
-          className="w-full h-10 px-3 rounded-lg text-xs font-medium text-[#8B95A7] hover:text-white hover:bg-[#121722] flex items-center gap-2.5 transition-colors whitespace-nowrap cursor-pointer"
+          onClick={() => void handleSignOut()}
+          className="w-full h-10 px-3 rounded-lg text-xs font-medium text-[#8B95A7] hover:text-red-300 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors whitespace-nowrap cursor-pointer"
         >
-          <Lock className="w-3.5 h-3.5 shrink-0" />
-          <span>Lock Panel</span>
+          <LogOut className="w-3.5 h-3.5 shrink-0" />
+          <span>Sign Out</span>
         </button>
       </div>
     </div>
@@ -339,7 +635,6 @@ export default function App() {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar */}
         <header className="sticky top-0 z-30 h-[60px] bg-[#06070A]/90 backdrop-blur border-b border-[#1E2636] px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -362,18 +657,55 @@ export default function App() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="h-10 px-4 rounded-lg bg-[#2F7BFF] hover:bg-[#4A8FFF] text-white text-sm font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Video</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void refreshAllData()}
+              disabled={loadingData}
+              aria-label="Refresh Firestore data"
+              className="w-10 h-10 rounded-lg border border-[#1E2636] hover:bg-[#121722] text-[#8B95A7] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${loadingData ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="h-10 px-4 rounded-lg bg-[#2F7BFF] hover:bg-[#4A8FFF] text-white text-sm font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Video</span>
+            </button>
+          </div>
         </header>
 
-        {/* Workspace Canvas */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1280px] w-full mx-auto space-y-6 animate-panel-enter">
+          {/* Non-intrusive migration banner when legacy LocalStorage videos exist */}
+          {legacyVideos.length > 0 && section !== 'data' && (
+            <div className="rounded-xl border border-[#2F7BFF]/40 bg-[#0D1017] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-[#D6DCE8] leading-relaxed">
+                Detected <span className="font-semibold text-white">{legacyVideos.length}</span>{' '}
+                legacy video(s) saved in browser LocalStorage. Migrate them safely into Cloud
+                Firestore so they sync across devices.
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleMigrateLegacy()}
+                  className="h-9 px-3.5 rounded-lg bg-[#2F7BFF] hover:bg-[#4A8FFF] text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
+                >
+                  Migrate Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('data')}
+                  className="h-9 px-3 rounded-lg border border-[#1E2636] text-xs text-[#8B95A7] hover:text-white whitespace-nowrap cursor-pointer"
+                >
+                  Manage
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* OVERVIEW */}
           {section === 'overview' && (
             <>
@@ -386,7 +718,7 @@ export default function App() {
                     Portfolio Overview
                   </h1>
                   <p className="mt-1 text-sm text-[#8B95A7]">
-                    Manage which edits appear on EditPeak Studio. Stored locally in this browser.
+                    Authenticated via Firebase Auth · Synced with Cloud Firestore.
                   </p>
                 </div>
                 <button
@@ -398,14 +730,13 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Metrics Strip */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl p-5">
                   <p className="text-xs font-medium text-[#8B95A7]">Total Portfolio Videos</p>
                   <p className="mt-3 text-3xl font-semibold text-white font-mono tabular-nums">
                     {totalCount}
                   </p>
-                  <p className="mt-1 text-xs text-[#5C6678]">Saved in browser LocalStorage</p>
+                  <p className="mt-1 text-xs text-[#5C6678]">Cloud Firestore records</p>
                 </div>
 
                 <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl p-5">
@@ -421,11 +752,10 @@ export default function App() {
                   <p className="mt-3 text-3xl font-semibold text-white font-mono tabular-nums">
                     {hiddenCount}
                   </p>
-                  <p className="mt-1 text-xs text-[#8B95A7]">Excluded from public view</p>
+                  <p className="mt-1 text-xs text-[#8B95A7]">Blocked from public reads</p>
                 </div>
               </div>
 
-              {/* Recent / Ordered Quick Management Table */}
               <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl overflow-hidden">
                 <div className="px-5 py-4 border-b border-[#1E2636] flex items-center justify-between gap-4">
                   <h2
@@ -443,20 +773,35 @@ export default function App() {
                   </button>
                 </div>
 
-                {videos.length === 0 ? (
-                  <div className="px-5 py-14 text-center">
-                    <p className="text-sm text-[#8B95A7]">No portfolio videos found.</p>
-                    <button
-                      type="button"
-                      onClick={openAddModal}
-                      className="mt-4 h-10 px-4 rounded-lg bg-[#2F7BFF] hover:bg-[#4A8FFF] text-sm font-semibold text-white transition-colors cursor-pointer"
-                    >
-                      Add First Video
-                    </button>
+                {loadingData && videos.length === 0 ? (
+                  <div className="px-5 py-12 text-center text-sm text-[#8B95A7]">
+                    Loading videos from Cloud Firestore...
+                  </div>
+                ) : videos.length === 0 ? (
+                  <div className="px-5 py-14 text-center space-y-3">
+                    <p className="text-sm text-[#8B95A7]">
+                      Firestore has no portfolio videos yet. Add a video or load the 8 original
+                      EditPeak Studio videos.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={openAddModal}
+                        className="h-10 px-4 rounded-lg bg-[#2F7BFF] hover:bg-[#4A8FFF] text-sm font-semibold text-white cursor-pointer"
+                      >
+                        Add First Video
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSeedDefaults()}
+                        className="h-10 px-4 rounded-lg border border-[#1E2636] hover:bg-[#121722] text-sm font-medium text-[#D6DCE8] cursor-pointer"
+                      >
+                        Seed 8 Default Videos
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <>
-                    {/* Desktop table */}
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
@@ -499,9 +844,7 @@ export default function App() {
                               <td className="py-3 px-3 whitespace-nowrap">
                                 <span
                                   className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                                    video.status === 'visible'
-                                      ? 'text-emerald-400'
-                                      : 'text-[#8B95A7]'
+                                    video.status === 'visible' ? 'text-emerald-400' : 'text-[#8B95A7]'
                                   }`}
                                 >
                                   {video.status === 'visible' ? (
@@ -524,17 +867,8 @@ export default function App() {
                                 <div className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
-                                    onClick={() => handleToggleStatus(video.id)}
-                                    title={
-                                      video.status === 'visible'
-                                        ? 'Hide from portfolio'
-                                        : 'Show in portfolio'
-                                    }
-                                    aria-label={
-                                      video.status === 'visible'
-                                        ? `Hide ${video.title}`
-                                        : `Show ${video.title}`
-                                    }
+                                    onClick={() => void handleToggleVideoStatus(video.id)}
+                                    aria-label={video.status === 'visible' ? `Hide ${video.title}` : `Show ${video.title}`}
                                     className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-white hover:bg-[#1A2130] transition-colors cursor-pointer"
                                   >
                                     {video.status === 'visible' ? (
@@ -546,7 +880,6 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => openEditModal(video)}
-                                    title="Edit video"
                                     aria-label={`Edit ${video.title}`}
                                     className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-white hover:bg-[#1A2130] transition-colors cursor-pointer"
                                   >
@@ -555,7 +888,6 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => setVideoToDelete(video)}
-                                    title="Delete video"
                                     aria-label={`Delete ${video.title}`}
                                     className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
                                   >
@@ -569,7 +901,6 @@ export default function App() {
                       </table>
                     </div>
 
-                    {/* Mobile cards */}
                     <div className="md:hidden divide-y divide-[#1E2636]">
                       {videos.slice(0, 6).map((video) => (
                         <div key={video.id} className="p-4 flex items-center gap-3">
@@ -582,8 +913,7 @@ export default function App() {
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-medium text-white truncate">{video.title}</p>
                             <p className="text-xs text-[#8B95A7] mt-0.5 truncate">
-                              {video.category} ·{' '}
-                              {video.status === 'visible' ? 'Visible' : 'Hidden'}
+                              {video.category} · {video.status === 'visible' ? 'Visible' : 'Hidden'}
                             </p>
                           </div>
                           <button
@@ -614,11 +944,10 @@ export default function App() {
                   Manage Videos
                 </h1>
                 <p className="mt-1 text-sm text-[#8B95A7]">
-                  Add, edit, hide, show, reorder, or delete videos displayed on your portfolio.
+                  Add, edit, hide, show, reorder, or delete videos in Cloud Firestore.
                 </p>
               </div>
 
-              {/* Filters Toolbar */}
               <div className="flex flex-col md:flex-row gap-3">
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-[#5C6678] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -633,23 +962,20 @@ export default function App() {
 
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                   <div className="flex items-center p-1 rounded-lg bg-[#0D1017] border border-[#1E2636] h-11">
-                    {(['all', 'visible', 'hidden'] as StatusFilter[]).map((key) => {
-                      const active = statusFilter === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => setStatusFilter(key)}
-                          className={`px-3 h-full rounded-md text-xs font-medium capitalize transition-colors whitespace-nowrap cursor-pointer ${
-                            active
-                              ? 'bg-[#2F7BFF] text-white'
-                              : 'text-[#8B95A7] hover:text-white'
-                          }`}
-                        >
-                          {key}
-                        </button>
-                      );
-                    })}
+                    {(['all', 'visible', 'hidden'] as StatusFilter[]).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setStatusFilter(key)}
+                        className={`px-3 h-full rounded-md text-xs font-medium capitalize transition-colors whitespace-nowrap cursor-pointer ${
+                          statusFilter === key
+                            ? 'bg-[#2F7BFF] text-white'
+                            : 'text-[#8B95A7] hover:text-white'
+                        }`}
+                      >
+                        {key}
+                      </button>
+                    ))}
                   </div>
 
                   <select
@@ -668,13 +994,12 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Videos List */}
               <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl overflow-hidden">
                 {filteredVideos.length === 0 ? (
                   <div className="px-5 py-14 text-center space-y-3">
                     <p className="text-sm text-[#8B95A7]">
                       {videos.length === 0
-                        ? 'Your portfolio list is empty.'
+                        ? 'Your Firestore portfolio list is empty.'
                         : 'No videos match your current search or filter.'}
                     </p>
                     {videos.length === 0 ? (
@@ -701,7 +1026,6 @@ export default function App() {
                   </div>
                 ) : (
                   <>
-                    {/* Desktop Table */}
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
@@ -719,7 +1043,7 @@ export default function App() {
                             const globalIdx = videos.findIndex((v) => v.id === video.id);
                             return (
                               <tr key={video.id} className="hover:bg-[#121722]/60 transition-colors">
-                                <td className="py-3 pl-5 pr-3 font-mono tabular-nums text-xs text-[#8B95A7] whitespace-nowrap">
+                                <td className="py-3 pl-5 pr-3 font-mono tabular-nums text-xs text-[#8B95A7]">
                                   {String(globalIdx + 1).padStart(2, '0')}
                                 </td>
                                 <td className="py-3 px-3">
@@ -757,7 +1081,7 @@ export default function App() {
                                 <td className="py-3 px-3 whitespace-nowrap">
                                   <button
                                     type="button"
-                                    onClick={() => handleToggleStatus(video.id)}
+                                    onClick={() => void handleToggleVideoStatus(video.id)}
                                     className={`inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
                                       video.status === 'visible'
                                         ? 'text-emerald-400 hover:text-emerald-300'
@@ -782,18 +1106,18 @@ export default function App() {
                                     <button
                                       type="button"
                                       disabled={globalIdx === 0}
-                                      onClick={() => handleMove(video.id, 'up')}
+                                      onClick={() => void handleMoveVideo(video.id, 'up')}
                                       aria-label={`Move ${video.title} up`}
-                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-white hover:bg-[#1A2130] disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-white hover:bg-[#1A2130] disabled:opacity-25 cursor-pointer"
                                     >
                                       <ArrowUp className="w-3.5 h-3.5" />
                                     </button>
                                     <button
                                       type="button"
                                       disabled={globalIdx === videos.length - 1}
-                                      onClick={() => handleMove(video.id, 'down')}
+                                      onClick={() => void handleMoveVideo(video.id, 'down')}
                                       aria-label={`Move ${video.title} down`}
-                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-white hover:bg-[#1A2130] disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-white hover:bg-[#1A2130] disabled:opacity-25 cursor-pointer"
                                     >
                                       <ArrowDown className="w-3.5 h-3.5" />
                                     </button>
@@ -801,7 +1125,7 @@ export default function App() {
                                       type="button"
                                       onClick={() => openEditModal(video)}
                                       aria-label={`Edit ${video.title}`}
-                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-white hover:bg-[#1A2130] transition-colors cursor-pointer"
+                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-white hover:bg-[#1A2130] cursor-pointer"
                                     >
                                       <Pencil className="w-3.5 h-3.5" />
                                     </button>
@@ -809,7 +1133,7 @@ export default function App() {
                                       type="button"
                                       onClick={() => setVideoToDelete(video)}
                                       aria-label={`Delete ${video.title}`}
-                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#8B95A7] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
                                     </button>
@@ -822,7 +1146,6 @@ export default function App() {
                       </table>
                     </div>
 
-                    {/* Mobile Stacked Cards (Android-friendly touch targets >= 40-44px) */}
                     <div className="md:hidden divide-y divide-[#1E2636]">
                       {filteredVideos.map((video) => {
                         const globalIdx = videos.findIndex((v) => v.id === video.id);
@@ -843,27 +1166,20 @@ export default function App() {
                                   {String(globalIdx + 1).padStart(2, '0')} · {video.category} ·{' '}
                                   <span
                                     className={
-                                      video.status === 'visible'
-                                        ? 'text-emerald-400'
-                                        : 'text-[#8B95A7]'
+                                      video.status === 'visible' ? 'text-emerald-400' : 'text-[#8B95A7]'
                                     }
                                   >
                                     {video.status === 'visible' ? 'Visible' : 'Hidden'}
                                   </span>
                                 </p>
-                                {video.description && (
-                                  <p className="text-xs text-[#5C6678] mt-1 line-clamp-2">
-                                    {video.description}
-                                  </p>
-                                )}
                               </div>
                             </div>
 
                             <div className="grid grid-cols-5 gap-2">
                               <button
                                 type="button"
-                                onClick={() => handleToggleStatus(video.id)}
-                                className="col-span-2 h-10 rounded-lg border border-[#1E2636] text-xs font-medium text-[#D6DCE8] hover:bg-[#121722] flex items-center justify-center gap-1.5 cursor-pointer"
+                                onClick={() => void handleToggleVideoStatus(video.id)}
+                                className="col-span-2 h-10 rounded-lg border border-[#1E2636] text-xs font-medium text-[#D6DCE8] flex items-center justify-center gap-1.5 cursor-pointer"
                               >
                                 {video.status === 'visible' ? (
                                   <>
@@ -879,7 +1195,7 @@ export default function App() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleMove(video.id, 'up')}
+                                onClick={() => void handleMoveVideo(video.id, 'up')}
                                 disabled={globalIdx === 0}
                                 aria-label={`Move ${video.title} up`}
                                 className="h-10 rounded-lg border border-[#1E2636] text-[#8B95A7] disabled:opacity-30 flex items-center justify-center cursor-pointer"
@@ -913,6 +1229,33 @@ export default function App() {
             </>
           )}
 
+          {/* PROJECTS */}
+          {section === 'projects' && (
+            <ProjectsManager
+              projects={projects}
+              onCreate={handleCreateProject}
+              onUpdate={handleUpdateProject}
+              onToggleStatus={handleToggleProjectStatus}
+              onDelete={setProjectToDelete}
+            />
+          )}
+
+          {/* SERVICES */}
+          {section === 'services' && (
+            <ServicesManager
+              services={services}
+              onCreate={handleCreateService}
+              onUpdate={handleUpdateService}
+              onToggleStatus={handleToggleServiceStatus}
+              onDelete={setServiceToDelete}
+            />
+          )}
+
+          {/* SITE CONTENT */}
+          {section === 'content' && (
+            <SiteContentEditor initialContent={siteContent} onSave={handleSaveSiteContent} />
+          )}
+
           {/* ORDER & PREVIEW */}
           {section === 'order' && (
             <>
@@ -921,150 +1264,41 @@ export default function App() {
                   className="text-2xl font-bold tracking-tight text-white"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  Order & Preview
+                  Order &amp; Preview
                 </h1>
                 <p className="mt-1 text-sm text-[#8B95A7]">
-                  Arrange the exact sequence of videos on the public EditPeak Studio portfolio.
+                  Arrange the display order persisted in Cloud Firestore.
                 </p>
               </div>
               <VideoOrderList
                 videos={videos}
-                onMove={handleMove}
-                onReorderById={handleReorderById}
-                onToggleStatus={handleToggleStatus}
+                onMove={(id, dir) => void handleMoveVideo(id, dir)}
+                onReorderById={(src, dst) => void handleReorderById(src, dst)}
+                onToggleStatus={(id) => void handleToggleVideoStatus(id)}
               />
             </>
           )}
 
-          {/* DATA & BACKUP */}
+          {/* DATA & SECURITY */}
           {section === 'data' && (
-            <>
-              <div>
-                <h1
-                  className="text-2xl font-bold tracking-tight text-white"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  Data & Backup
-                </h1>
-                <p className="mt-1 text-sm text-[#8B95A7]">
-                  Export or restore your LocalStorage portfolio catalog and manage the browser lock.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl p-5 flex flex-col justify-between gap-5">
-                  <div>
-                    <h2
-                      className="text-sm font-semibold text-white"
-                      style={{ fontFamily: 'var(--font-display)' }}
-                    >
-                      Backup & Restore (JSON)
-                    </h2>
-                    <p className="mt-1.5 text-xs text-[#8B95A7] leading-relaxed">
-                      Because data is stored in this browser&apos;s LocalStorage (not Firebase or a
-                      server), export a JSON backup before switching devices or clearing browser
-                      data.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        exportVideosAsJson(videos);
-                        showToast('Downloaded JSON backup file.');
-                      }}
-                      className="h-10 px-4 rounded-lg bg-[#2F7BFF] hover:bg-[#4A8FFF] text-xs font-semibold text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Export JSON
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="h-10 px-4 rounded-lg border border-[#1E2636] hover:bg-[#121722] text-xs font-medium text-[#D6DCE8] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      Import JSON
-                    </button>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="application/json,.json"
-                      onChange={handleImportFile}
-                      className="hidden"
-                    />
-                  </div>
-                </div>
-
-                <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl p-5 flex flex-col justify-between gap-5">
-                  <div>
-                    <h2
-                      className="text-sm font-semibold text-white"
-                      style={{ fontFamily: 'var(--font-display)' }}
-                    >
-                      Default Catalog & Local Lock
-                    </h2>
-                    <p className="mt-1.5 text-xs text-[#8B95A7] leading-relaxed">
-                      Restore the original 8 EditPeak Studio portfolio videos or reset the local
-                      browser passcode lock.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmResetOpen(true)}
-                      className="h-10 px-4 rounded-lg border border-[#1E2636] hover:bg-[#121722] text-xs font-medium text-[#D6DCE8] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Reset Defaults
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setConfirmClearLockOpen(true)}
-                      className="h-10 px-4 rounded-lg border border-[#1E2636] hover:bg-red-500/10 hover:text-red-400 text-xs font-medium text-[#8B95A7] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      Reset Local Lock
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl p-5 space-y-2">
-                <h2
-                  className="text-sm font-semibold text-white"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  Client-Side Storage & Access Limitations
-                </h2>
-                <ul className="text-xs text-[#8B95A7] leading-relaxed space-y-1.5 list-disc pl-4">
-                  <li>
-                    All edits live in browser LocalStorage under{' '}
-                    <span className="font-mono text-[#D6DCE8]">{PORTFOLIO_STORAGE_KEY}</span>.
-                    Changes only apply to this browser and device until exported or backed by a
-                    server database.
-                  </li>
-                  <li>
-                    No Firebase Authentication, Firestore, Realtime Database, or hardcoded admin
-                    password is used anywhere in this project.
-                  </li>
-                  <li>
-                    The local browser lock is convenience-only and cannot stop someone with direct
-                    access to the device or browser developer tools. Add server-side auth before
-                    exposing private admin workflows publicly.
-                  </li>
-                </ul>
-              </div>
-            </>
+            <AdminSettingsPanel
+              userEmail={currentUser?.email ?? null}
+              isPrimaryAdmin={isPrimaryAdmin}
+              videos={videos}
+              admins={admins}
+              legacyVideos={legacyVideos}
+              onMigrateLegacy={handleMigrateLegacy}
+              onClearLegacy={() => setConfirmClearLegacy(true)}
+              onSeedDefaults={handleSeedDefaults}
+              onImportJson={handleImportJson}
+              onAddAdmin={handleAddAdmin}
+              onRemoveAdmin={handleRemoveAdmin}
+            />
           )}
         </main>
       </div>
 
-      {/* Add / Edit Modal */}
+      {/* Add / Edit Video Modal */}
       <VideoFormModal
         open={modalOpen}
         editingVideo={editingVideo}
@@ -1072,50 +1306,70 @@ export default function App() {
           setModalOpen(false);
           setEditingVideo(null);
         }}
-        onSubmit={handleSaveVideo}
+        onSubmit={(data) => void handleSaveVideo(data)}
       />
 
-      {/* Delete Confirmation */}
       <ConfirmDialog
         open={Boolean(videoToDelete)}
         title="Delete Video"
         description={
           videoToDelete
-            ? `Remove "${videoToDelete.title}" from your portfolio? It will immediately disappear from the public website on this browser.`
+            ? `Permanently remove "${videoToDelete.title}" from Cloud Firestore?`
             : ''
         }
         confirmLabel="Delete Video"
         destructive
-        onConfirm={handleConfirmDelete}
+        onConfirm={() => void handleConfirmDeleteVideo()}
         onCancel={() => setVideoToDelete(null)}
       />
 
-      {/* Reset Defaults Confirmation */}
       <ConfirmDialog
-        open={confirmResetOpen}
-        title="Restore Default Portfolio Videos"
-        description="Replace your current LocalStorage video list with the 8 original EditPeak Studio videos?"
-        confirmLabel="Restore Defaults"
-        onConfirm={handleResetDefaults}
-        onCancel={() => setConfirmResetOpen(false)}
-      />
-
-      {/* Clear Lock Confirmation */}
-      <ConfirmDialog
-        open={confirmClearLockOpen}
-        title="Reset Local Browser Lock"
-        description="This removes your saved passcode hash from this browser and returns you to the first-run setup screen. Your video list stays untouched."
-        confirmLabel="Reset Lock"
+        open={Boolean(projectToDelete)}
+        title="Delete Project"
+        description={
+          projectToDelete
+            ? `Permanently remove "${projectToDelete.title}" from Cloud Firestore?`
+            : ''
+        }
+        confirmLabel="Delete Project"
         destructive
-        onConfirm={handleClearLock}
-        onCancel={() => setConfirmClearLockOpen(false)}
+        onConfirm={() => void handleConfirmDeleteProject()}
+        onCancel={() => setProjectToDelete(null)}
       />
 
-      {/* Toast Notification */}
+      <ConfirmDialog
+        open={Boolean(serviceToDelete)}
+        title="Delete Service"
+        description={
+          serviceToDelete
+            ? `Permanently remove "${serviceToDelete.title}" from Cloud Firestore?`
+            : ''
+        }
+        confirmLabel="Delete Service"
+        destructive
+        onConfirm={() => void handleConfirmDeleteService()}
+        onCancel={() => setServiceToDelete(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmClearLegacy}
+        title="Clear Legacy LocalStorage Copy"
+        description="Only clear the local copy after confirming all videos have migrated to Cloud Firestore."
+        confirmLabel="Clear Local Copy"
+        destructive
+        onConfirm={() => {
+          clearLegacyLocalVideos();
+          setLegacyVideos([]);
+          setConfirmClearLegacy(false);
+          showToast('Cleared legacy LocalStorage copy.');
+        }}
+        onCancel={() => setConfirmClearLegacy(false)}
+      />
+
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 max-w-[340px] rounded-lg px-4 py-3 text-xs font-medium border animate-panel-enter ${
+          className={`fixed bottom-5 right-5 z-50 max-w-[360px] rounded-lg px-4 py-3 text-xs font-medium border animate-panel-enter ${
             toast.tone === 'error'
               ? 'bg-[#1D1014] border-red-500/40 text-red-200'
               : 'bg-[#0D1017] border-[#2F7BFF]/40 text-white'

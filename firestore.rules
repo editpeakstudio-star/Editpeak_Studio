@@ -1,0 +1,294 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ─── Global Helpers (Phase 3) ───────────────────────────────────────────
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'editpeakstudio@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrappedAdminEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStatus(status) {
+      return status is string && status in ['visible', 'hidden'];
+    }
+
+    function isValidHttpUrl(url, maxLen) {
+      return url is string
+        && url.size() >= 8
+        && url.size() <= maxLen
+        && url.matches('^https?://.+');
+    }
+
+    function isValidOptionalHttpUrl(url, maxLen) {
+      return url is string
+        && url.size() <= maxLen
+        && (url.size() == 0 || url.matches('^https?://.+'));
+    }
+
+    function isValidOrder(val) {
+      return (val is int || val is float)
+        && val >= 0
+        && val <= 10000;
+    }
+
+    // ─── Entity Validation Blueprints (Pillar 2) ───────────────────────────
+    function isValidVideo(data) {
+      return data.keys().hasAll([
+          'title', 'videoUrl', 'thumbnailUrl', 'category', 'description',
+          'status', 'order', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'videoUrl', 'thumbnailUrl', 'category', 'description',
+          'status', 'order', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidHttpUrl(data.videoUrl, 1000)
+        && isValidOptionalHttpUrl(data.thumbnailUrl, 1000)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.description is string && data.description.size() <= 600
+        && isValidStatus(data.status)
+        && isValidOrder(data.order)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'title', 'client', 'category', 'description', 'videoUrl',
+          'thumbnailUrl', 'status', 'order', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'client', 'category', 'description', 'videoUrl',
+          'thumbnailUrl', 'status', 'order', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.client is string && data.client.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.description is string && data.description.size() <= 1200
+        && isValidOptionalHttpUrl(data.videoUrl, 1000)
+        && isValidOptionalHttpUrl(data.thumbnailUrl, 1000)
+        && isValidStatus(data.status)
+        && isValidOrder(data.order)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'status', 'order', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'description', 'status', 'order', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 400
+        && isValidStatus(data.status)
+        && isValidOrder(data.order)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteContent(data) {
+      return data.keys().hasAll([
+          'heroEyebrow', 'heroHeading', 'heroAccent', 'heroText',
+          'workHeading', 'workSubtext', 'contactHeading', 'contactSubtext',
+          'contactEmail', 'contactPhone', 'instagramUrl', 'youtubeUrl',
+          'status', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'heroEyebrow', 'heroHeading', 'heroAccent', 'heroText',
+          'workHeading', 'workSubtext', 'contactHeading', 'contactSubtext',
+          'contactEmail', 'contactPhone', 'instagramUrl', 'youtubeUrl',
+          'status', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.heroEyebrow is string && data.heroEyebrow.size() <= 80
+        && data.heroHeading is string && data.heroHeading.size() >= 1 && data.heroHeading.size() <= 120
+        && data.heroAccent is string && data.heroAccent.size() <= 120
+        && data.heroText is string && data.heroText.size() <= 400
+        && data.workHeading is string && data.workHeading.size() <= 120
+        && data.workSubtext is string && data.workSubtext.size() <= 400
+        && data.contactHeading is string && data.contactHeading.size() <= 120
+        && data.contactSubtext is string && data.contactSubtext.size() <= 400
+        && data.contactEmail is string && data.contactEmail.size() <= 254
+        && data.contactPhone is string && data.contactPhone.size() <= 40
+        && isValidOptionalHttpUrl(data.instagramUrl, 500)
+        && isValidOptionalHttpUrl(data.youtubeUrl, 500)
+        && isValidStatus(data.status)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['role', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['role', 'email', 'createdAt', 'updatedAt'])
+        && data.role is string && data.role == 'admin'
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ─── /videos/{videoId} ──────────────────────────────────────────────────
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId) && (existing().status == 'visible' || isAdmin());
+      allow list: if existing().status == 'visible' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(videoId)
+        && isValidVideo(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(videoId)
+        && isValidVideo(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'videoUrl', 'thumbnailUrl', 'category', 'description',
+            'status', 'order', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['order', 'updatedAt'])
+        );
+      allow delete: if isAdmin() && isValidId(videoId);
+    }
+
+    // ─── /projects/{projectId} ──────────────────────────────────────────────
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (existing().status == 'visible' || isAdmin());
+      allow list: if existing().status == 'visible' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'client', 'category', 'description', 'videoUrl',
+            'thumbnailUrl', 'status', 'order', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['order', 'updatedAt'])
+        );
+      allow delete: if isAdmin() && isValidId(projectId);
+    }
+
+    // ─── /services/{serviceId} ──────────────────────────────────────────────
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId) && (existing().status == 'visible' || isAdmin());
+      allow list: if existing().status == 'visible' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'status', 'order', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['order', 'updatedAt'])
+        );
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    // ─── /siteContent/{contentId} ───────────────────────────────────────────
+    match /siteContent/{contentId} {
+      allow get: if isValidId(contentId) && (existing().status == 'visible' || isAdmin());
+      allow list: if existing().status == 'visible' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(contentId)
+        && isValidSiteContent(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(contentId)
+        && isValidSiteContent(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'heroEyebrow', 'heroHeading', 'heroAccent', 'heroText',
+          'workHeading', 'workSubtext', 'contactHeading', 'contactSubtext',
+          'contactEmail', 'contactPhone', 'instagramUrl', 'youtubeUrl',
+          'status', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(contentId);
+    }
+
+    // ─── /admins/{adminUid} (PII & RBAC isolated) ──────────────────────────
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (
+        isAdmin() || (isVerifiedUser() && request.auth.uid == adminUid)
+      );
+      allow list: if isAdmin();
+      allow create: if isBootstrappedAdminEmail()
+        && isValidId(adminUid)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isBootstrappedAdminEmail()
+        && isValidId(adminUid)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'updatedAt']);
+      allow delete: if isBootstrappedAdminEmail() && isValidId(adminUid);
+    }
+  }
+}
