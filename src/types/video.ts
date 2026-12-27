@@ -1,28 +1,4 @@
-export type PublishStatus = 'visible' | 'hidden';
-export type VideoVisibility = PublishStatus;
-
-export const VALIDATION_LIMITS = {
-  idMax: 128,
-  titleMax: 120,
-  serviceTitleMax: 80,
-  categoryMax: 60,
-  clientMax: 120,
-  descriptionMax: 600,
-  projectDescriptionMax: 1200,
-  serviceDescriptionMax: 400,
-  urlMax: 1000,
-  socialUrlMax: 500,
-  eyebrowMax: 80,
-  headingMax: 120,
-  copyMax: 400,
-  emailMax: 254,
-  phoneMax: 40,
-  orderMin: 0,
-  orderMax: 10000,
-} as const;
-
-export const URL_PATTERN = /^https?:\/\/.+/;
-export const DOC_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+export type VideoVisibility = 'visible' | 'hidden';
 
 export interface PortfolioVideo {
   id: string;
@@ -31,9 +7,8 @@ export interface PortfolioVideo {
   thumbnailUrl: string;
   category: string;
   description: string;
-  status: PublishStatus;
+  status: VideoVisibility;
   order: number;
-  ownerId: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -44,65 +19,7 @@ export interface VideoFormData {
   thumbnailUrl: string;
   category: string;
   description: string;
-  status: PublishStatus;
-}
-
-export interface PortfolioProject {
-  id: string;
-  title: string;
-  client: string;
-  category: string;
-  description: string;
-  videoUrl: string;
-  thumbnailUrl: string;
-  status: PublishStatus;
-  order: number;
-  ownerId: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ProjectFormData {
-  title: string;
-  client: string;
-  category: string;
-  description: string;
-  videoUrl: string;
-  thumbnailUrl: string;
-  status: PublishStatus;
-}
-
-export interface StudioService {
-  id: string;
-  title: string;
-  description: string;
-  status: PublishStatus;
-  order: number;
-  ownerId: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ServiceFormData {
-  title: string;
-  description: string;
-  status: PublishStatus;
-}
-
-export interface SiteContentData {
-  heroEyebrow: string;
-  heroHeading: string;
-  heroAccent: string;
-  heroText: string;
-  workHeading: string;
-  workSubtext: string;
-  contactHeading: string;
-  contactSubtext: string;
-  contactEmail: string;
-  contactPhone: string;
-  instagramUrl: string;
-  youtubeUrl: string;
-  status: PublishStatus;
+  status: VideoVisibility;
 }
 
 export const PORTFOLIO_STORAGE_KEY = 'editpeak_portfolio_videos_v1';
@@ -119,7 +36,9 @@ export const PRESET_CATEGORIES: string[] = [
   'Brand Content',
 ];
 
-export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'createdAt' | 'updatedAt'>[] = [
+const SEED_TIMESTAMP = '2026-01-15T10:00:00.000Z';
+
+export const DEFAULT_PORTFOLIO_VIDEOS: PortfolioVideo[] = [
   {
     id: 'ep-default-01',
     title: 'Real Estate',
@@ -129,6 +48,8 @@ export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'created
     description: 'Property walkthrough cut with smooth pacing and clean transitions.',
     status: 'visible',
     order: 0,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
   },
   {
     id: 'ep-default-02',
@@ -139,6 +60,8 @@ export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'created
     description: 'Architectural showcase tailored for luxury listings.',
     status: 'visible',
     order: 1,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
   },
   {
     id: 'ep-default-03',
@@ -149,6 +72,8 @@ export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'created
     description: 'Interior highlight edit graded for clarity and warmth.',
     status: 'visible',
     order: 2,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
   },
   {
     id: 'ep-default-04',
@@ -159,6 +84,8 @@ export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'created
     description: 'Atmospheric story cut combining sound design and color grading.',
     status: 'visible',
     order: 3,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
   },
   {
     id: 'ep-default-05',
@@ -169,6 +96,8 @@ export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'created
     description: 'Dynamic tour edit built for high viewer retention.',
     status: 'visible',
     order: 4,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
   },
   {
     id: 'ep-default-06',
@@ -179,6 +108,8 @@ export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'created
     description: 'Fast-paced short-form edit optimized for mobile feeds.',
     status: 'visible',
     order: 5,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
   },
   {
     id: 'ep-default-07',
@@ -189,6 +120,8 @@ export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'created
     description: 'Creator-focused edit highlighting message and visual polish.',
     status: 'visible',
     order: 6,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
   },
   {
     id: 'ep-default-08',
@@ -199,53 +132,7 @@ export const DEFAULT_PORTFOLIO_VIDEOS: Omit<PortfolioVideo, 'ownerId' | 'created
     description: 'Creative rhythm edit featuring motion accents and sharp cuts.',
     status: 'visible',
     order: 7,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
   },
 ];
-
-export const DEFAULT_SERVICES: Omit<StudioService, 'ownerId' | 'createdAt' | 'updatedAt'>[] = [
-  {
-    id: 'service-01',
-    title: 'Short Form',
-    description: 'High-retention Reels, Shorts, and TikTok edits engineered for reach.',
-    status: 'visible',
-    order: 0,
-  },
-  {
-    id: 'service-02',
-    title: 'Motion Design',
-    description: 'Custom kinetic typography, title treatments, and seamless transitions.',
-    status: 'visible',
-    order: 1,
-  },
-  {
-    id: 'service-03',
-    title: 'Long Form',
-    description: 'Story-driven YouTube episodes, documentaries, and property showcases.',
-    status: 'visible',
-    order: 2,
-  },
-  {
-    id: 'service-04',
-    title: 'Brand Content',
-    description: 'Polished commercial cuts designed for product launches and campaigns.',
-    status: 'visible',
-    order: 3,
-  },
-];
-
-export const DEFAULT_SITE_CONTENT: SiteContentData = {
-  heroEyebrow: 'VIDEO EDITING STUDIO',
-  heroHeading: 'We turn raw footage',
-  heroAccent: 'into attention.',
-  heroText:
-    'Premium edits, cinematic motion and sharp storytelling designed to make your content impossible to ignore.',
-  workHeading: 'Work that',
-  workSubtext: 'A selection of edits crafted for brands, creators and businesses.',
-  contactHeading: 'Have footage?',
-  contactSubtext: "Tell us about your project and let's create something worth watching.",
-  contactEmail: 'editpeakstudio@gmail.com',
-  contactPhone: '+917602608533',
-  instagramUrl: 'https://www.instagram.com/editpeakstudio?stkn=MWd3cjBiZmV5ODFicg==',
-  youtubeUrl: 'https://www.youtube.com/@editpeakstudio',
-  status: 'visible',
-};
