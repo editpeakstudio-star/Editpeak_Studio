@@ -1,5 +1,6 @@
 {
   "firestore": {
+    "database": "ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056",
     "rules": "firestore.rules"
   },
   "hosting": {

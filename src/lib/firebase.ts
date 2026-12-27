@@ -12,6 +12,12 @@ export const BOOTSTRAPPED_ADMIN_EMAIL = 'editpeakstudio@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 
+if (!FIRESTORE_DATABASE_ID || FIRESTORE_DATABASE_ID === '(default)') {
+  throw new Error(
+    'Expected named Firestore database ID "ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056" in firebase-applet-config.json.'
+  );
+}
+
 const app = initializeApp(firebaseConfig);
 
 export const db = initializeFirestore(
@@ -20,7 +26,7 @@ export const db = initializeFirestore(
     experimentalForceLongPolling: true,
     localCache: memoryLocalCache(),
   },
-  firebaseConfig.firestoreDatabaseId
+  FIRESTORE_DATABASE_ID
 );
 export const auth = getAuth(app);
 

@@ -39,10 +39,17 @@ interface RunQueryRow {
   document?: FirestoreDoc;
 }
 
+const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
+if (!FIRESTORE_DATABASE_ID || FIRESTORE_DATABASE_ID === '(default)') {
+  throw new Error(
+    'Expected named Firestore database ID "ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056" in firebase-applet-config.json.'
+  );
+}
+
 const FIRESTORE_RUN_QUERY_URL = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
   firebaseConfig.projectId
 )}/databases/${encodeURIComponent(
-  firebaseConfig.firestoreDatabaseId
+  FIRESTORE_DATABASE_ID
 )}/documents:runQuery?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
 
 function readString(fields: Record<string, FirestoreValue> | undefined, key: string): string {
