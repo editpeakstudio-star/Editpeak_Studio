@@ -1,14 +1,16 @@
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  CheckCircle2,
   Database,
   Download,
   ExternalLink,
   Eye,
   EyeOff,
   Film,
+  KeyRound,
   LayoutDashboard,
   Lock,
   Menu,
@@ -16,6 +18,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Settings,
   Trash2,
   Upload,
   X,
@@ -33,7 +36,7 @@ import {
   toggleVideoStatus,
   updateVideo,
 } from './lib/portfolioStorage';
-import { clearLocalLock } from './lib/localLock';
+import { clearLocalLock, setLocalLock, verifyLocalLock } from './lib/localLock';
 import { formatShortDate, getVideoPlatformLabel } from './lib/videoUtils';
 import { PORTFOLIO_STORAGE_KEY, PortfolioVideo, VideoFormData } from './types/video';
 import { AdminAccessGate } from './components/AdminAccessGate';
@@ -42,7 +45,7 @@ import { VideoFormModal } from './components/VideoFormModal';
 import { VideoOrderList } from './components/VideoOrderList';
 import { VideoThumbnail } from './components/VideoThumbnail';
 
-type AdminSection = 'overview' | 'videos' | 'order' | 'data';
+type AdminSection = 'overview' | 'videos' | 'order' | 'data' | 'settings';
 type StatusFilter = 'all' | 'visible' | 'hidden';
 
 const NAV_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
@@ -50,6 +53,7 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutDashboard
   { id: 'videos', label: 'Videos', icon: Film },
   { id: 'order', label: 'Order & Preview', icon: ArrowUpDown },
   { id: 'data', label: 'Data & Backup', icon: Database },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export default function App() {
@@ -68,6 +72,14 @@ export default function App() {
   const [videoToDelete, setVideoToDelete] = useState<PortfolioVideo | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [confirmClearLockOpen, setConfirmClearLockOpen] = useState(false);
+
+  const [currentPasscode, setCurrentPasscode] = useState('');
+  const [newPasscode, setNewPasscode] = useState('');
+  const [confirmNewPasscode, setConfirmNewPasscode] = useState('');
+  const [showPasscodes, setShowPasscodes] = useState(false);
+  const [passcodeError, setPasscodeError] = useState('');
+  const [passcodeSuccess, setPasscodeSuccess] = useState('');
+  const [passcodeBusy, setPasscodeBusy] = useState(false);
 
   const [toast, setToast] = useState<{ message: string; tone: 'info' | 'error' } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -208,6 +220,50 @@ export default function App() {
     reader.readAsText(file);
   }
 
+  async function handleChangePasscode(event: FormEvent) {
+    event.preventDefault();
+    setPasscodeError('');
+    setPasscodeSuccess('');
+
+    if (!currentPasscode) {
+      setPasscodeError('Enter your current passcode.');
+      return;
+    }
+    if (newPasscode.length < 4) {
+      setPasscodeError('New passcode must be at least 4 characters.');
+      return;
+    }
+    if (newPasscode !== confirmNewPasscode) {
+      setPasscodeError('New passcodes do not match.');
+      return;
+    }
+    if (newPasscode === currentPasscode) {
+      setPasscodeError('New passcode must be different from your current passcode.');
+      return;
+    }
+
+    setPasscodeBusy(true);
+    try {
+      const valid = await verifyLocalLock(currentPasscode);
+      if (!valid) {
+        setPasscodeError('Current passcode is incorrect.');
+        return;
+      }
+
+      await setLocalLock(newPasscode);
+      setCurrentPasscode('');
+      setNewPasscode('');
+      setConfirmNewPasscode('');
+      setShowPasscodes(false);
+      setPasscodeSuccess('Passcode updated successfully.');
+      showToast('Admin passcode updated.');
+    } catch {
+      setPasscodeError('Browser cryptography is unavailable in this context.');
+    } finally {
+      setPasscodeBusy(false);
+    }
+  }
+
   function handleClearLock() {
     clearLocalLock();
     setConfirmClearLockOpen(false);
@@ -217,6 +273,10 @@ export default function App() {
   function navigate(target: AdminSection) {
     setSection(target);
     setMobileMenuOpen(false);
+    if (target !== 'settings') {
+      setPasscodeError('');
+      setPasscodeSuccess('');
+    }
   }
 
   if (!unlocked) {
@@ -228,6 +288,7 @@ export default function App() {
     videos: 'Manage Videos',
     order: 'Order & Preview',
     data: 'Data & Backup',
+    settings: 'Settings',
   };
 
   const sidebarContent = (
@@ -1058,6 +1119,179 @@ export default function App() {
                     exposing private admin workflows publicly.
                   </li>
                 </ul>
+              </div>
+            </>
+          )}
+
+          {/* SETTINGS */}
+          {section === 'settings' && (
+            <>
+              <div>
+                <h1
+                  className="text-2xl font-bold tracking-tight text-white"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  Settings
+                </h1>
+                <p className="mt-1 text-sm text-[#8B95A7]">
+                  Update your local admin passcode and manage access for this browser.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl p-5 space-y-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2
+                        className="text-sm font-semibold text-white flex items-center gap-2"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        <KeyRound className="w-4 h-4 text-[#2F7BFF]" />
+                        Change Passcode
+                      </h2>
+                      <p className="mt-1.5 text-xs text-[#8B95A7] leading-relaxed">
+                        Verify your current passcode before setting a new local passcode for this
+                        browser.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPasscodes((prev) => !prev)}
+                      aria-label={showPasscodes ? 'Hide passcodes' : 'Show passcodes'}
+                      className="w-8 h-8 shrink-0 flex items-center justify-center rounded-md border border-[#1E2636] text-[#8B95A7] hover:text-white hover:bg-[#121722] transition-colors cursor-pointer"
+                    >
+                      {showPasscodes ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleChangePasscode} className="space-y-4">
+                    <div>
+                      <label
+                        htmlFor="current-passcode"
+                        className="block text-xs font-medium text-[#8B95A7] mb-2"
+                      >
+                        Current passcode
+                      </label>
+                      <input
+                        id="current-passcode"
+                        type={showPasscodes ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        value={currentPasscode}
+                        onChange={(e) => {
+                          setCurrentPasscode(e.target.value);
+                          if (passcodeError) setPasscodeError('');
+                          if (passcodeSuccess) setPasscodeSuccess('');
+                        }}
+                        placeholder="Enter current passcode"
+                        className="w-full h-11 rounded-lg bg-[#06070A] border border-[#1E2636] px-3.5 text-sm text-white placeholder:text-[#5C6678] focus:border-[#2F7BFF] focus:outline-none transition-colors"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="new-passcode"
+                        className="block text-xs font-medium text-[#8B95A7] mb-2"
+                      >
+                        New passcode
+                      </label>
+                      <input
+                        id="new-passcode"
+                        type={showPasscodes ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={newPasscode}
+                        onChange={(e) => {
+                          setNewPasscode(e.target.value);
+                          if (passcodeError) setPasscodeError('');
+                          if (passcodeSuccess) setPasscodeSuccess('');
+                        }}
+                        placeholder="At least 4 characters"
+                        className="w-full h-11 rounded-lg bg-[#06070A] border border-[#1E2636] px-3.5 text-sm text-white placeholder:text-[#5C6678] focus:border-[#2F7BFF] focus:outline-none transition-colors"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="confirm-new-passcode"
+                        className="block text-xs font-medium text-[#8B95A7] mb-2"
+                      >
+                        Confirm new passcode
+                      </label>
+                      <input
+                        id="confirm-new-passcode"
+                        type={showPasscodes ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={confirmNewPasscode}
+                        onChange={(e) => {
+                          setConfirmNewPasscode(e.target.value);
+                          if (passcodeError) setPasscodeError('');
+                          if (passcodeSuccess) setPasscodeSuccess('');
+                        }}
+                        placeholder="Re-enter new passcode"
+                        className="w-full h-11 rounded-lg bg-[#06070A] border border-[#1E2636] px-3.5 text-sm text-white placeholder:text-[#5C6678] focus:border-[#2F7BFF] focus:outline-none transition-colors"
+                      />
+                    </div>
+
+                    {passcodeError && (
+                      <p role="alert" className="text-xs text-red-400 leading-relaxed">
+                        {passcodeError}
+                      </p>
+                    )}
+
+                    {passcodeSuccess && (
+                      <p
+                        role="status"
+                        className="text-xs text-emerald-400 leading-relaxed flex items-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        {passcodeSuccess}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={passcodeBusy}
+                      className="h-10 px-4 rounded-lg bg-[#2F7BFF] hover:bg-[#4A8FFF] disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      {passcodeBusy ? 'Updating...' : 'Update Passcode'}
+                    </button>
+                  </form>
+                </div>
+
+                <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl p-5 flex flex-col justify-between gap-5">
+                  <div>
+                    <h2
+                      className="text-sm font-semibold text-white flex items-center gap-2"
+                      style={{ fontFamily: 'var(--font-display)' }}
+                    >
+                      <Lock className="w-4 h-4 text-[#2F7BFF]" />
+                      Session Access
+                    </h2>
+                    <p className="mt-1.5 text-xs text-[#8B95A7] leading-relaxed">
+                      Lock this workspace now to return to the passcode prompt. Your saved portfolio
+                      videos remain untouched in LocalStorage.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentPasscode('');
+                        setNewPasscode('');
+                        setConfirmNewPasscode('');
+                        setPasscodeError('');
+                        setPasscodeSuccess('');
+                        setShowPasscodes(false);
+                        setUnlocked(false);
+                      }}
+                      className="h-10 px-4 rounded-lg border border-[#1E2636] hover:bg-[#121722] text-xs font-medium text-[#D6DCE8] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      Lock Admin Panel
+                    </button>
+                  </div>
+                </div>
               </div>
             </>
           )}

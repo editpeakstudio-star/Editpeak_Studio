@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, RotateCcw, ShieldAlert } from 'lucide-react';
-import { clearLocalLock, hasLocalLock, setLocalLock, verifyLocalLock } from '../lib/localLock';
+import { Eye, EyeOff, KeyRound, Lock, ShieldAlert } from 'lucide-react';
+import { hasLocalLock, setLocalLock, verifyLocalLock } from '../lib/localLock';
 
 interface AdminAccessGateProps {
   onUnlock: () => void;
@@ -13,7 +13,6 @@ export function AdminAccessGate({ onUnlock }: AdminAccessGateProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [showResetPrompt, setShowResetPrompt] = useState(false);
 
   async function handleUnlockSubmit(event: FormEvent) {
     event.preventDefault();
@@ -63,15 +62,6 @@ export function AdminAccessGate({ onUnlock }: AdminAccessGateProps) {
     } finally {
       setBusy(false);
     }
-  }
-
-  function handleResetLock() {
-    clearLocalLock();
-    setLockExists(false);
-    setPassword('');
-    setConfirmPassword('');
-    setError('');
-    setShowResetPrompt(false);
   }
 
   return (
@@ -144,40 +134,6 @@ export function AdminAccessGate({ onUnlock }: AdminAccessGateProps) {
                 <KeyRound className="w-4 h-4" />
                 {busy ? 'Checking...' : 'Open Admin Panel'}
               </button>
-
-              {!showResetPrompt ? (
-                <button
-                  type="button"
-                  onClick={() => setShowResetPrompt(true)}
-                  className="w-full pt-1 text-xs text-[#8B95A7] hover:text-white transition-colors cursor-pointer"
-                >
-                  Forgot local passcode? Reset browser lock
-                </button>
-              ) : (
-                <div className="pt-3 border-t border-[#1E2636] space-y-2.5">
-                  <p className="text-xs text-[#8B95A7] leading-relaxed">
-                    Clearing the local lock removes the saved passcode hash from this browser. Your
-                    portfolio video list remains saved in LocalStorage.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleResetLock}
-                      className="flex-1 h-9 rounded-lg bg-[#121722] hover:bg-[#1A2130] border border-[#2A354B] text-xs font-medium text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Clear lock
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowResetPrompt(false)}
-                      className="flex-1 h-9 rounded-lg text-xs font-medium text-[#8B95A7] hover:text-white transition-colors cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
             </form>
           ) : (
             <form onSubmit={handleSetupSubmit} className="space-y-4">
