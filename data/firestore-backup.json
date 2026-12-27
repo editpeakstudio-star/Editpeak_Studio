@@ -1,0 +1,477 @@
+{
+  "backedUpAt": "2026-12-27T09:24:01.076Z",
+  "sourceProjectId": "editpeak-studio",
+  "sourceDatabaseId": "ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056",
+  "collections": {
+    "videos": [
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/videos/ep-default-03",
+        "fields": {
+          "title": {
+            "stringValue": "Real Estate"
+          },
+          "videoUrl": {
+            "stringValue": "https://player.vimeo.com/video/1228488289?title=0&byline=0&portrait=0&controls=0"
+          },
+          "thumbnailUrl": {
+            "stringValue": ""
+          },
+          "category": {
+            "stringValue": "Real Estate"
+          },
+          "description": {
+            "stringValue": "Interior highlight edit graded for clarity and warmth."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "2"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/videos/ep-default-07",
+        "fields": {
+          "title": {
+            "stringValue": "Personal Brand"
+          },
+          "videoUrl": {
+            "stringValue": "https://player.vimeo.com/video/1228504773?title=0&byline=0&portrait=0&controls=0"
+          },
+          "thumbnailUrl": {
+            "stringValue": ""
+          },
+          "category": {
+            "stringValue": "Personal Brand"
+          },
+          "description": {
+            "stringValue": "Creator-focused edit highlighting message and visual polish."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "6"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/videos/ep-default-06",
+        "fields": {
+          "title": {
+            "stringValue": "Social Media"
+          },
+          "videoUrl": {
+            "stringValue": "https://player.vimeo.com/video/1228518455?title=0&byline=0&portrait=0&controls=0"
+          },
+          "thumbnailUrl": {
+            "stringValue": ""
+          },
+          "category": {
+            "stringValue": "Social Media"
+          },
+          "description": {
+            "stringValue": "Fast-paced short-form edit optimized for mobile feeds."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "5"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/videos/ep-default-02",
+        "fields": {
+          "title": {
+            "stringValue": "Real Estate"
+          },
+          "videoUrl": {
+            "stringValue": "https://player.vimeo.com/video/1228687001?title=0&byline=0&portrait=0&controls=0"
+          },
+          "thumbnailUrl": {
+            "stringValue": ""
+          },
+          "category": {
+            "stringValue": "Real Estate"
+          },
+          "description": {
+            "stringValue": "Architectural showcase tailored for luxury listings."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "1"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/videos/ep-default-08",
+        "fields": {
+          "title": {
+            "stringValue": "Edit"
+          },
+          "videoUrl": {
+            "stringValue": "https://player.vimeo.com/video/1228595683?title=0&byline=0&portrait=0&controls=0"
+          },
+          "thumbnailUrl": {
+            "stringValue": ""
+          },
+          "category": {
+            "stringValue": "Edit"
+          },
+          "description": {
+            "stringValue": "Creative rhythm edit featuring motion accents and sharp cuts."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "7"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/videos/ep-default-04",
+        "fields": {
+          "title": {
+            "stringValue": "Cinematic"
+          },
+          "videoUrl": {
+            "stringValue": "https://player.vimeo.com/video/1228488419?title=0&byline=0&portrait=0&controls=0"
+          },
+          "thumbnailUrl": {
+            "stringValue": ""
+          },
+          "category": {
+            "stringValue": "Cinematic"
+          },
+          "description": {
+            "stringValue": "Atmospheric story cut combining sound design and color grading."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "3"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/videos/ep-default-05",
+        "fields": {
+          "title": {
+            "stringValue": "Real Estate"
+          },
+          "videoUrl": {
+            "stringValue": "https://player.vimeo.com/video/1229167320?title=0&byline=0&portrait=0&controls=0"
+          },
+          "thumbnailUrl": {
+            "stringValue": ""
+          },
+          "category": {
+            "stringValue": "Real Estate"
+          },
+          "description": {
+            "stringValue": "Dynamic tour edit built for high viewer retention."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "4"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/videos/ep-default-01",
+        "fields": {
+          "title": {
+            "stringValue": "Real Estate"
+          },
+          "videoUrl": {
+            "stringValue": "https://player.vimeo.com/video/1228593763?title=0&byline=0&portrait=0&controls=0"
+          },
+          "thumbnailUrl": {
+            "stringValue": ""
+          },
+          "category": {
+            "stringValue": "Real Estate"
+          },
+          "description": {
+            "stringValue": "Property walkthrough cut with smooth pacing and clean transitions."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "0"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      }
+    ],
+    "projects": [],
+    "services": [
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/services/service-03",
+        "fields": {
+          "title": {
+            "stringValue": "Long Form"
+          },
+          "description": {
+            "stringValue": "Story-driven YouTube episodes, documentaries, and property showcases."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "2"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/services/service-02",
+        "fields": {
+          "title": {
+            "stringValue": "Motion Design"
+          },
+          "description": {
+            "stringValue": "Custom kinetic typography, title treatments, and seamless transitions."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "1"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/services/service-04",
+        "fields": {
+          "title": {
+            "stringValue": "Brand Content"
+          },
+          "description": {
+            "stringValue": "Polished commercial cuts designed for product launches and campaigns."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "3"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      },
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/services/service-01",
+        "fields": {
+          "title": {
+            "stringValue": "Short Form"
+          },
+          "description": {
+            "stringValue": "High-retention Reels, Shorts, and TikTok edits engineered for reach."
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "order": {
+            "integerValue": "0"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      }
+    ],
+    "siteContent": [
+      {
+        "name": "projects/editpeak-studio/databases/ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056/documents/siteContent/main",
+        "fields": {
+          "heroEyebrow": {
+            "stringValue": "VIDEO EDITING STUDIO"
+          },
+          "heroHeading": {
+            "stringValue": "We turn raw footage"
+          },
+          "heroAccent": {
+            "stringValue": "into attention."
+          },
+          "heroText": {
+            "stringValue": "Premium edits, cinematic motion and sharp storytelling designed to make your content impossible to ignore."
+          },
+          "workHeading": {
+            "stringValue": "Work that"
+          },
+          "workSubtext": {
+            "stringValue": "A selection of edits crafted for brands, creators and businesses."
+          },
+          "contactHeading": {
+            "stringValue": "Have footage?"
+          },
+          "contactSubtext": {
+            "stringValue": "Tell us about your project and let's create something worth watching."
+          },
+          "contactEmail": {
+            "stringValue": "editpeakstudio@gmail.com"
+          },
+          "contactPhone": {
+            "stringValue": "+917602608533"
+          },
+          "instagramUrl": {
+            "stringValue": "https://www.instagram.com/editpeakstudio?stkn=MWd3cjBiZmV5ODFicg=="
+          },
+          "youtubeUrl": {
+            "stringValue": "https://www.youtube.com/@editpeakstudio"
+          },
+          "status": {
+            "stringValue": "visible"
+          },
+          "ownerId": {
+            "stringValue": "aBuSJHaGBPaiEEyDmShQW1kZKq13"
+          },
+          "createdAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          },
+          "updatedAt": {
+            "timestampValue": "2026-12-27T08:33:26.265Z"
+          }
+        },
+        "createTime": "2026-12-27T08:33:26.444983Z",
+        "updateTime": "2026-12-27T08:33:26.444983Z"
+      }
+    ]
+  }
+}

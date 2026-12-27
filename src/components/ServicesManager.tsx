@@ -99,8 +99,7 @@ export function ServicesManager({
         {services.length === 0 ? (
           <div className="px-5 py-14 text-center space-y-3">
             <p className="text-sm text-[#8B95A7]">
-              No services stored in Firestore yet. Add one or seed the 4 default offerings from Data
-              &amp; Security.
+              No services added yet. Add one or seed the 4 default offerings from Settings.
             </p>
             <button
               type="button"

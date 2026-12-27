@@ -7,7 +7,7 @@ export interface LegacyLocalVideo extends VideoFormData {
 }
 
 /**
- * Reads any legacy videos stored in browser LocalStorage from before the Firestore upgrade.
+ * Reads any legacy videos stored in browser LocalStorage from before the backend upgrade.
  * Never writes or authenticates using LocalStorage.
  */
 export function readLegacyLocalVideos(): LegacyLocalVideo[] {
@@ -73,7 +73,7 @@ export function exportVideosAsJson(videos: PortfolioVideo[]): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `editpeak-firestore-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  anchor.download = `editpeak-portfolio-backup-${new Date().toISOString().slice(0, 10)}.json`;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

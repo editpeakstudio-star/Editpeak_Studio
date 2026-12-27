@@ -1,4 +1,3 @@
-import firebaseConfig from '../firebase-applet-config.json';
 import { extractVimeoId, extractYouTubeId, isSafeHttpUrl } from './lib/videoUtils';
 
 declare global {
@@ -24,88 +23,34 @@ interface PublicService {
   order: number;
 }
 
-interface FirestoreValue {
-  stringValue?: string;
-  integerValue?: string;
-  doubleValue?: number;
+interface PublicSiteContent {
+  heroEyebrow?: string;
+  heroHeading?: string;
+  heroAccent?: string;
+  heroText?: string;
+  workSubtext?: string;
+  contactEmail?: string;
 }
 
-interface FirestoreDoc {
-  name: string;
-  fields?: Record<string, FirestoreValue>;
+interface PublicPortfolioPayload {
+  videos?: PublicVideo[];
+  services?: PublicService[];
+  siteContent?: PublicSiteContent | null;
 }
 
-interface RunQueryRow {
-  document?: FirestoreDoc;
-}
-
-const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
-if (!FIRESTORE_DATABASE_ID || FIRESTORE_DATABASE_ID === '(default)') {
-  throw new Error(
-    'Expected named Firestore database ID "ai-studio-editpeakportfoli-92f7bc63-5610-4002-99de-2001bd8da056" in firebase-applet-config.json.'
-  );
-}
-
-const FIRESTORE_RUN_QUERY_URL = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-  firebaseConfig.projectId
-)}/databases/${encodeURIComponent(
-  FIRESTORE_DATABASE_ID
-)}/documents:runQuery?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
-
-function readString(fields: Record<string, FirestoreValue> | undefined, key: string): string {
-  const value = fields?.[key]?.stringValue;
-  return typeof value === 'string' ? value : '';
-}
-
-function readNumber(fields: Record<string, FirestoreValue> | undefined, key: string): number {
-  const field = fields?.[key];
-  if (typeof field?.doubleValue === 'number') return field.doubleValue;
-  if (typeof field?.integerValue === 'string') {
-    const parsed = Number(field.integerValue);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  return 0;
-}
-
-function getDocId(name: string): string {
-  const parts = name.split('/');
-  return parts[parts.length - 1] ?? '';
-}
-
-/**
- * Fetches published (status == 'visible') records via the official Firestore REST API.
- * Strictly enforced by firestore.rules and immune to WebChannel streaming timeouts.
- */
-async function queryVisibleCollection(collectionId: string, maxDocs: number): Promise<FirestoreDoc[]> {
+async function fetchPublishedPortfolio(): Promise<PublicPortfolioPayload | null> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 5000);
 
   try {
-    const response = await fetch(FIRESTORE_RUN_QUERY_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    const response = await fetch('/api/public/portfolio', {
+      method: 'GET',
       signal: controller.signal,
-      body: JSON.stringify({
-        structuredQuery: {
-          from: [{ collectionId }],
-          where: {
-            fieldFilter: {
-              field: { fieldPath: 'status' },
-              op: 'EQUAL',
-              value: { stringValue: 'visible' },
-            },
-          },
-          limit: maxDocs,
-        },
-      }),
     });
-
-    if (!response.ok) return [];
-    const rows = (await response.json()) as RunQueryRow[];
-    if (!Array.isArray(rows)) return [];
-    return rows.map((row) => row.document).filter((doc): doc is FirestoreDoc => Boolean(doc));
+    if (!response.ok) return null;
+    return (await response.json()) as PublicPortfolioPayload;
   } catch {
-    return [];
+    return null;
   } finally {
     window.clearTimeout(timeout);
   }
@@ -304,10 +249,10 @@ function renderServices(services: PublicService[]) {
   });
 }
 
-function applySiteContent(fields: Record<string, FirestoreValue> | undefined) {
-  if (!fields) return;
+function applySiteContent(content: PublicSiteContent | null | undefined) {
+  if (!content) return;
 
-  const eyebrowText = readString(fields, 'heroEyebrow').trim();
+  const eyebrowText = (content.heroEyebrow || '').trim();
   const eyebrow = document.querySelector('.hero-copy .eyebrow');
   if (eyebrow && eyebrowText) {
     const dot = eyebrow.querySelector('.status-dot');
@@ -316,8 +261,8 @@ function applySiteContent(fields: Record<string, FirestoreValue> | undefined) {
     eyebrow.appendChild(document.createTextNode(` ${eyebrowText}`));
   }
 
-  const heading = readString(fields, 'heroHeading').trim();
-  const accent = readString(fields, 'heroAccent').trim();
+  const heading = (content.heroHeading || '').trim();
+  const accent = (content.heroAccent || '').trim();
   const h1 = document.querySelector('.hero-copy h1');
   if (h1 && heading) {
     h1.textContent = `${heading} `;
@@ -328,19 +273,19 @@ function applySiteContent(fields: Record<string, FirestoreValue> | undefined) {
     }
   }
 
-  const heroCopy = readString(fields, 'heroText').trim();
+  const heroCopy = (content.heroText || '').trim();
   const heroText = document.querySelector('.hero-copy .hero-text');
   if (heroText && heroCopy) {
     heroText.textContent = heroCopy;
   }
 
-  const workCopy = readString(fields, 'workSubtext').trim();
+  const workCopy = (content.workSubtext || '').trim();
   const workSub = document.querySelector('#work .section-heading > p');
   if (workSub && workCopy) {
     workSub.textContent = workCopy;
   }
 
-  const email = readString(fields, 'contactEmail').trim();
+  const email = (content.contactEmail || '').trim();
   const emailLink = document.querySelector('#contact .contact-email') as HTMLAnchorElement | null;
   if (emailLink && email) {
     emailLink.href = `mailto:${email}`;
@@ -352,49 +297,29 @@ function applySiteContent(fields: Record<string, FirestoreValue> | undefined) {
 }
 
 async function syncPublishedPortfolio() {
-  const [videoDocs, serviceDocs, contentDocs] = await Promise.all([
-    queryVisibleCollection('videos', 50),
-    queryVisibleCollection('services', 20),
-    queryVisibleCollection('siteContent', 1),
-  ]);
+  const payload = await fetchPublishedPortfolio();
+  if (!payload) return;
 
-  if (videoDocs.length > 0) {
-    const videos: PublicVideo[] = videoDocs
-      .map((doc) => ({
-        id: getDocId(doc.name),
-        title: readString(doc.fields, 'title'),
-        videoUrl: readString(doc.fields, 'videoUrl'),
-        thumbnailUrl: readString(doc.fields, 'thumbnailUrl'),
-        category: readString(doc.fields, 'category') || 'Edit',
-        description: readString(doc.fields, 'description'),
-        order: readNumber(doc.fields, 'order'),
-      }))
-      .filter((v) => isSafeHttpUrl(v.videoUrl))
+  if (Array.isArray(payload.videos) && payload.videos.length > 0) {
+    const videos = payload.videos
+      .filter((v) => v && typeof v.videoUrl === 'string' && isSafeHttpUrl(v.videoUrl))
       .sort((a, b) => a.order - b.order);
-
     if (videos.length > 0) {
       renderVideos(videos);
     }
   }
 
-  if (serviceDocs.length > 0) {
-    const services: PublicService[] = serviceDocs
-      .map((doc) => ({
-        id: getDocId(doc.name),
-        title: readString(doc.fields, 'title'),
-        description: readString(doc.fields, 'description'),
-        order: readNumber(doc.fields, 'order'),
-      }))
-      .filter((s) => s.title.trim().length > 0)
+  if (Array.isArray(payload.services) && payload.services.length > 0) {
+    const services = payload.services
+      .filter((s) => s && typeof s.title === 'string' && s.title.trim().length > 0)
       .sort((a, b) => a.order - b.order);
-
     if (services.length > 0) {
       renderServices(services);
     }
   }
 
-  if (contentDocs.length > 0) {
-    applySiteContent(contentDocs[0].fields);
+  if (payload.siteContent) {
+    applySiteContent(payload.siteContent);
   }
 }
 

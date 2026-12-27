@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Briefcase,
-  Database,
   ExternalLink,
   Eye,
   EyeOff,
@@ -19,42 +17,37 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Trash2,
   X,
 } from 'lucide-react';
 import {
-  addAdminRecord,
-  checkUserIsAdmin,
-  commitVideoOrder,
-  createProjectDoc,
-  createServiceDoc,
-  createVideoDoc,
-  deleteProjectDoc,
-  deleteServiceDoc,
-  deleteVideoDoc,
-  getMainSiteContent,
-  importVideosToFirestore,
+  ApiError,
+  createProject,
+  createService,
+  createVideo,
+  deleteProject,
+  deleteService,
+  deleteVideo,
+  fetchAdminBootstrap,
+  getAuthStatus,
+  getReadableErrorMessage,
+  importVideos,
   listAdminProjects,
-  listAdmins,
   listAdminServices,
   listAdminVideos,
-  migrateLegacyVideosToFirestore,
-  removeAdminRecord,
-  saveMainSiteContent,
-  seedDefaultPortfolioContent,
-  toggleProjectVisibilityDoc,
-  toggleServiceVisibilityDoc,
-  toggleVideoVisibilityDoc,
-  updateProjectDoc,
-  updateServiceDoc,
-  updateVideoDoc,
-} from './lib/firestoreRepo';
-import {
-  auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  getReadableErrorMessage,
-  testConnection,
-} from './lib/firebase';
+  logoutAdmin,
+  migrateLegacyVideos,
+  reorderVideos,
+  saveSiteContent,
+  seedDefaults,
+  toggleProjectStatus,
+  toggleServiceStatus,
+  toggleVideoStatus,
+  updateProject,
+  updateService,
+  updateVideo,
+} from './lib/adminApi';
 import {
   clearLegacyLocalVideos,
   LegacyLocalVideo,
@@ -63,7 +56,6 @@ import {
 } from './lib/legacyLocalStorage';
 import { formatShortDate, getVideoPlatformLabel } from './lib/videoUtils';
 import {
-  AdminRecord,
   PortfolioProject,
   PortfolioVideo,
   ProjectFormData,
@@ -82,11 +74,10 @@ import { VideoFormModal } from './components/VideoFormModal';
 import { VideoOrderList } from './components/VideoOrderList';
 import { VideoThumbnail } from './components/VideoThumbnail';
 
-type AdminSection = 'overview' | 'videos' | 'projects' | 'services' | 'content' | 'order' | 'data';
+type AdminSection = 'overview' | 'videos' | 'projects' | 'services' | 'content' | 'order' | 'settings';
 type StatusFilter = 'all' | 'visible' | 'hidden';
-type AuthStatus = 'loading' | 'signed-out' | 'unverified' | 'unauthorized' | 'authorized';
 
-const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes inactivity sign-out
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes inactivity logout
 
 const NAV_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -95,14 +86,18 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutDashboard
   { id: 'services', label: 'Services', icon: Layers },
   { id: 'content', label: 'Site Content', icon: FileText },
   { id: 'order', label: 'Order & Preview', icon: ArrowUpDown },
-  { id: 'data', label: 'Data & Security', icon: Database },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export default function App() {
-  const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
-  const [authBlockReason, setAuthBlockReason] = useState<'unauthorized-email' | 'password-required' | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [configured, setConfigured] = useState(true);
+  const [envPasswordLocked, setEnvPasswordLocked] = useState(false);
+  const [suggestedEmail, setSuggestedEmail] = useState<string | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+
   const [section, setSection] = useState<AdminSection>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -111,7 +106,6 @@ export default function App() {
   const [projects, setProjects] = useState<PortfolioProject[]>([]);
   const [services, setServices] = useState<StudioService[]>([]);
   const [siteContent, setSiteContent] = useState<SiteContentData | null>(null);
-  const [admins, setAdmins] = useState<AdminRecord[]>([]);
   const [legacyVideos, setLegacyVideos] = useState<LegacyLocalVideo[]>(() => readLegacyLocalVideos());
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -137,75 +131,75 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Verify Firestore reachability once an authorized admin session opens.
-  useEffect(() => {
-    if (authStatus === 'authorized') {
-      void testConnection();
-    }
-  }, [authStatus]);
-
-  // Auth Readiness & Server-Verified Role Gate
-  const evaluateUser = useCallback(async (user: User | null) => {
-    setCurrentUser(user);
-    if (!user) {
-      setAuthStatus('signed-out');
-      setAuthBlockReason(null);
-      setVideos([]);
-      setProjects([]);
-      setServices([]);
-      setSiteContent(null);
-      setAdmins([]);
-      return;
-    }
-
-    setSessionExpired(false);
-
-    // Admin Panel strictly accepts Email/Password sessions only.
-    const usesPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
-    if (!usesPasswordProvider) {
-      setAuthBlockReason('password-required');
-      setAuthStatus('unauthorized');
-      return;
-    }
-
-    if (!user.emailVerified) {
-      setAuthBlockReason(null);
-      setAuthStatus('unverified');
-      return;
-    }
-
-    const authorized = await checkUserIsAdmin(user.uid, user.email, user.emailVerified);
-    setAuthBlockReason(authorized ? null : 'unauthorized-email');
-    setAuthStatus(authorized ? 'authorized' : 'unauthorized');
+  const clearAdminState = useCallback(() => {
+    setAuthenticated(false);
+    setAdminEmail(null);
+    setVideos([]);
+    setProjects([]);
+    setServices([]);
+    setSiteContent(null);
   }, []);
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      void evaluateUser(user);
-    });
-    return unsubscribe;
-  }, [evaluateUser]);
+  const handleApiFailure = useCallback(
+    (err: unknown, fallback: string) => {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAdminState();
+        setSessionExpired(true);
+        return;
+      }
+      showToast(getReadableErrorMessage(err, fallback), 'error');
+    },
+    [clearAdminState, showToast]
+  );
 
-  const handleRefreshUser = useCallback(async () => {
-    if (!auth.currentUser) return;
-    await auth.currentUser.reload();
-    await auth.currentUser.getIdToken(true);
-    await evaluateUser(auth.currentUser);
-  }, [evaluateUser]);
+  // Check server session status on mount
+  useEffect(() => {
+    let active = true;
+    getAuthStatus()
+      .then((status) => {
+        if (!active) return;
+        setConfigured(status.configured);
+        setEnvPasswordLocked(status.envPasswordLocked);
+        setSuggestedEmail(status.suggestedEmail);
+        setAuthenticated(status.authenticated);
+        setAdminEmail(status.email);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthenticated(false);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSignOut = useCallback(
+    async (expired = false) => {
+      try {
+        await logoutAdmin();
+      } catch {
+        // Always clear client view even if network request fails.
+      }
+      clearAdminState();
+      if (expired) setSessionExpired(true);
+    },
+    [clearAdminState]
+  );
 
   // Auto sign-out after 30 minutes of inactivity while authenticated.
   useEffect(() => {
-    if (authStatus !== 'authorized') return;
+    if (!authenticated) return;
     let timer = window.setTimeout(() => {
-      setSessionExpired(true);
-      void signOut(auth);
+      void handleSignOut(true);
     }, IDLE_TIMEOUT_MS);
 
     const resetTimer = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        setSessionExpired(true);
-        void signOut(auth);
+        void handleSignOut(true);
       }, IDLE_TIMEOUT_MS);
     };
 
@@ -215,41 +209,32 @@ export default function App() {
       window.clearTimeout(timer);
       events.forEach((evt) => window.removeEventListener(evt, resetTimer));
     };
-  }, [authStatus]);
+  }, [authenticated, handleSignOut]);
 
-  // Fetch all admin-managed collections once authorized.
+  // Fetch all admin-managed portfolio collections once authenticated.
   const refreshAllData = useCallback(async () => {
-    if (authStatus !== 'authorized') return;
+    if (!authenticated) return;
     setLoadingData(true);
     try {
-      const [vidList, projList, svcList, contentDoc, adminList] = await Promise.all([
-        listAdminVideos(),
-        listAdminProjects(),
-        listAdminServices(),
-        getMainSiteContent(),
-        listAdmins(),
-      ]);
-      setVideos(vidList);
-      setProjects(projList);
-      setServices(svcList);
-      setSiteContent(contentDoc);
-      setAdmins(adminList);
+      const data = await fetchAdminBootstrap();
+      setVideos(data.videos);
+      setProjects(data.projects);
+      setServices(data.services);
+      setSiteContent(data.siteContent);
+      setAdminEmail(data.adminEmail);
+      setEnvPasswordLocked(data.envPasswordLocked);
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Failed to load Firestore data.'), 'error');
+      handleApiFailure(err, 'Failed to load portfolio data.');
     } finally {
       setLoadingData(false);
     }
-  }, [authStatus, showToast]);
+  }, [authenticated, handleApiFailure]);
 
   useEffect(() => {
-    if (authStatus === 'authorized') {
+    if (authenticated) {
       void refreshAllData();
     }
-  }, [authStatus, refreshAllData]);
-
-  const isPrimaryAdmin =
-    Boolean(currentUser?.emailVerified) &&
-    currentUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  }, [authenticated, refreshAllData]);
 
   const totalCount = videos.length;
   const activeCount = useMemo(() => videos.filter((v) => v.status === 'visible').length, [videos]);
@@ -292,29 +277,29 @@ export default function App() {
   async function handleSaveVideo(data: VideoFormData) {
     try {
       if (editingVideo) {
-        await updateVideoDoc(editingVideo.id, data);
+        await updateVideo(editingVideo.id, data);
         showToast(`Updated "${data.title}".`);
       } else {
-        await createVideoDoc(data, videos.length);
-        showToast(`Added "${data.title}" to Firestore.`);
+        await createVideo(data);
+        showToast(`Added "${data.title}".`);
       }
       setModalOpen(false);
       setEditingVideo(null);
       setVideos(await listAdminVideos());
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Could not save video.'), 'error');
+      handleApiFailure(err, 'Could not save video.');
     }
   }
 
   async function handleConfirmDeleteVideo() {
     if (!videoToDelete) return;
     try {
-      await deleteVideoDoc(videoToDelete.id);
+      await deleteVideo(videoToDelete.id);
       showToast(`Deleted "${videoToDelete.title}".`);
       setVideoToDelete(null);
       setVideos(await listAdminVideos());
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Could not delete video.'), 'error');
+      handleApiFailure(err, 'Could not delete video.');
     }
   }
 
@@ -322,7 +307,7 @@ export default function App() {
     const target = videos.find((v) => v.id === id);
     if (!target) return;
     try {
-      await toggleVideoVisibilityDoc(id, target.status);
+      await toggleVideoStatus(id, target.status);
       setVideos(await listAdminVideos());
       showToast(
         target.status === 'visible'
@@ -330,7 +315,7 @@ export default function App() {
           : `"${target.title}" is now published publicly.`
       );
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Could not update visibility.'), 'error');
+      handleApiFailure(err, 'Could not update visibility.');
     }
   }
 
@@ -346,10 +331,9 @@ export default function App() {
     setVideos(copy.map((v, i) => ({ ...v, order: i })));
 
     try {
-      await commitVideoOrder(copy);
-      setVideos(await listAdminVideos());
+      setVideos(await reorderVideos(copy.map((v) => v.id)));
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Could not reorder videos.'), 'error');
+      handleApiFailure(err, 'Could not reorder videos.');
       setVideos(await listAdminVideos());
     }
   }
@@ -365,112 +349,108 @@ export default function App() {
     setVideos(copy.map((v, i) => ({ ...v, order: i })));
 
     try {
-      await commitVideoOrder(copy);
-      setVideos(await listAdminVideos());
-      showToast('Updated display order in Firestore.');
+      setVideos(await reorderVideos(copy.map((v) => v.id)));
+      showToast('Updated display order.');
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Could not save order.'), 'error');
+      handleApiFailure(err, 'Could not save order.');
       setVideos(await listAdminVideos());
     }
   }
 
   // Projects handlers
   async function handleCreateProject(data: ProjectFormData) {
-    await createProjectDoc(data, projects.length);
+    await createProject(data);
     setProjects(await listAdminProjects());
     showToast(`Added project "${data.title}".`);
   }
 
   async function handleUpdateProject(id: string, data: ProjectFormData) {
-    await updateProjectDoc(id, data);
+    await updateProject(id, data);
     setProjects(await listAdminProjects());
     showToast(`Updated project "${data.title}".`);
   }
 
   async function handleToggleProjectStatus(project: PortfolioProject) {
     try {
-      await toggleProjectVisibilityDoc(project.id, project.status);
+      await toggleProjectStatus(project.id, project.status);
       setProjects(await listAdminProjects());
-      showToast(
-        project.status === 'visible' ? 'Project hidden.' : 'Project published.'
-      );
+      showToast(project.status === 'visible' ? 'Project hidden.' : 'Project published.');
     } catch (err) {
-      showToast(getReadableErrorMessage(err), 'error');
+      handleApiFailure(err, 'Could not update project.');
     }
   }
 
   async function handleConfirmDeleteProject() {
     if (!projectToDelete) return;
     try {
-      await deleteProjectDoc(projectToDelete.id);
+      await deleteProject(projectToDelete.id);
       setProjects(await listAdminProjects());
       showToast(`Deleted project "${projectToDelete.title}".`);
       setProjectToDelete(null);
     } catch (err) {
-      showToast(getReadableErrorMessage(err), 'error');
+      handleApiFailure(err, 'Could not delete project.');
     }
   }
 
   // Services handlers
   async function handleCreateService(data: ServiceFormData) {
-    await createServiceDoc(data, services.length);
+    await createService(data);
     setServices(await listAdminServices());
     showToast(`Added service "${data.title}".`);
   }
 
   async function handleUpdateService(id: string, data: ServiceFormData) {
-    await updateServiceDoc(id, data);
+    await updateService(id, data);
     setServices(await listAdminServices());
     showToast(`Updated service "${data.title}".`);
   }
 
   async function handleToggleServiceStatus(service: StudioService) {
     try {
-      await toggleServiceVisibilityDoc(service.id, service.status);
+      await toggleServiceStatus(service.id, service.status);
       setServices(await listAdminServices());
       showToast(service.status === 'visible' ? 'Service hidden.' : 'Service published.');
     } catch (err) {
-      showToast(getReadableErrorMessage(err), 'error');
+      handleApiFailure(err, 'Could not update service.');
     }
   }
 
   async function handleConfirmDeleteService() {
     if (!serviceToDelete) return;
     try {
-      await deleteServiceDoc(serviceToDelete.id);
+      await deleteService(serviceToDelete.id);
       setServices(await listAdminServices());
       showToast(`Deleted service "${serviceToDelete.title}".`);
       setServiceToDelete(null);
     } catch (err) {
-      showToast(getReadableErrorMessage(err), 'error');
+      handleApiFailure(err, 'Could not delete service.');
     }
   }
 
   // Site Content handler
   async function handleSaveSiteContent(data: SiteContentData) {
-    await saveMainSiteContent(data);
-    setSiteContent(await getMainSiteContent());
-    showToast('Published site content updates to Firestore.');
+    setSiteContent(await saveSiteContent(data));
+    showToast('Published site content updates.');
   }
 
-  // Migration, seed, import, admins
+  // Migration, seed, import
   async function handleMigrateLegacy() {
     try {
-      const migrated = await migrateLegacyVideosToFirestore(legacyVideos, videos);
-      setVideos(await listAdminVideos());
+      const res = await migrateLegacyVideos(legacyVideos);
+      setVideos(res.videos);
       showToast(
-        migrated > 0
-          ? `Migrated ${migrated} video(s) safely into Firestore.`
-          : 'All LocalStorage videos already exist in Firestore.'
+        res.migrated > 0
+          ? `Imported ${res.migrated} video(s) safely.`
+          : 'All LocalStorage videos already exist.'
       );
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Migration failed.'), 'error');
+      handleApiFailure(err, 'Import failed.');
     }
   }
 
   async function handleSeedDefaults() {
     try {
-      const res = await seedDefaultPortfolioContent();
+      const res = await seedDefaults();
       await refreshAllData();
       if (res.videosSeeded === 0 && res.servicesSeeded === 0 && !res.siteContentSeeded) {
         showToast('Collections already contain data — nothing overwritten.');
@@ -480,39 +460,19 @@ export default function App() {
         );
       }
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Failed to seed defaults.'), 'error');
+      handleApiFailure(err, 'Failed to seed defaults.');
     }
   }
 
   async function handleImportJson(rawContent: string) {
     try {
       const parsed = parseImportedVideosJson(rawContent);
-      const count = await importVideosToFirestore(parsed, videos.length);
-      setVideos(await listAdminVideos());
-      showToast(`Imported ${count} video(s) into Firestore.`);
+      const res = await importVideos(parsed);
+      setVideos(res.videos);
+      showToast(`Imported ${res.imported} video(s).`);
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Invalid JSON backup file.'), 'error');
+      handleApiFailure(err, 'Invalid JSON backup file.');
     }
-  }
-
-  async function handleAddAdmin(uid: string, email: string) {
-    await addAdminRecord(uid, email);
-    setAdmins(await listAdmins());
-    showToast(`Granted admin access to ${email}.`);
-  }
-
-  async function handleRemoveAdmin(uid: string) {
-    try {
-      await removeAdminRecord(uid);
-      setAdmins(await listAdmins());
-      showToast('Removed admin access.');
-    } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Could not remove admin.'), 'error');
-    }
-  }
-
-  async function handleSignOut() {
-    await signOut(auth);
   }
 
   function navigate(target: AdminSection) {
@@ -520,15 +480,21 @@ export default function App() {
     setMobileMenuOpen(false);
   }
 
-  if (authStatus !== 'authorized') {
+  if (authLoading || !authenticated) {
     return (
       <AdminAuthGate
-        currentUser={currentUser}
-        authStatus={authStatus}
-        authBlockReason={authBlockReason}
+        configured={configured}
+        loading={authLoading}
+        suggestedEmail={suggestedEmail}
         sessionExpired={sessionExpired}
         onClearSessionExpired={() => setSessionExpired(false)}
-        onRefreshUser={handleRefreshUser}
+        onAuthenticated={(email, locked) => {
+          setConfigured(true);
+          setEnvPasswordLocked(locked);
+          setAdminEmail(email);
+          setSessionExpired(false);
+          setAuthenticated(true);
+        }}
       />
     );
   }
@@ -540,7 +506,7 @@ export default function App() {
     services: 'Services',
     content: 'Site Content',
     order: 'Order & Preview',
-    data: 'Data & Security',
+    settings: 'Settings & Data',
   };
 
   const sidebarContent = (
@@ -605,10 +571,10 @@ export default function App() {
       </nav>
 
       <div className="px-3 py-4 border-t border-[#1E2636] space-y-2 shrink-0">
-        {currentUser?.email && (
+        {adminEmail && (
           <div className="px-3 pb-1">
-            <p className="text-xs font-medium text-[#D6DCE8] truncate">{currentUser.email}</p>
-            <p className="text-[11px] text-[#5C6678]">Verified admin session</p>
+            <p className="text-xs font-medium text-[#D6DCE8] truncate">{adminEmail}</p>
+            <p className="text-[11px] text-[#5C6678]">Admin session active</p>
           </div>
         )}
         <a
@@ -682,7 +648,7 @@ export default function App() {
               type="button"
               onClick={() => void refreshAllData()}
               disabled={loadingData}
-              aria-label="Refresh Firestore data"
+              aria-label="Refresh portfolio data"
               className="w-10 h-10 rounded-lg border border-[#1E2636] hover:bg-[#121722] text-[#8B95A7] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${loadingData ? 'animate-spin' : ''}`} />
@@ -699,13 +665,13 @@ export default function App() {
         </header>
 
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1280px] w-full mx-auto space-y-6 animate-panel-enter">
-          {/* Non-intrusive migration banner when legacy LocalStorage videos exist */}
-          {legacyVideos.length > 0 && section !== 'data' && (
+          {/* Non-intrusive import banner when legacy LocalStorage videos exist */}
+          {legacyVideos.length > 0 && section !== 'settings' && (
             <div className="rounded-xl border border-[#2F7BFF]/40 bg-[#0D1017] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[#D6DCE8] leading-relaxed">
                 Detected <span className="font-semibold text-white">{legacyVideos.length}</span>{' '}
-                legacy video(s) saved in browser LocalStorage. Migrate them safely into Cloud
-                Firestore so they sync across devices.
+                legacy video(s) saved in browser LocalStorage. Import them safely into your
+                portfolio backend.
               </p>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -713,11 +679,11 @@ export default function App() {
                   onClick={() => void handleMigrateLegacy()}
                   className="h-9 px-3.5 rounded-lg bg-[#2F7BFF] hover:bg-[#4A8FFF] text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
                 >
-                  Migrate Now
+                  Import Now
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigate('data')}
+                  onClick={() => navigate('settings')}
                   className="h-9 px-3 rounded-lg border border-[#1E2636] text-xs text-[#8B95A7] hover:text-white whitespace-nowrap cursor-pointer"
                 >
                   Manage
@@ -738,7 +704,7 @@ export default function App() {
                     Portfolio Overview
                   </h1>
                   <p className="mt-1 text-sm text-[#8B95A7]">
-                    Authenticated via Firebase Auth · Synced with Cloud Firestore.
+                    Manage published videos, projects, services, and site copy.
                   </p>
                 </div>
                 <button
@@ -756,7 +722,7 @@ export default function App() {
                   <p className="mt-3 text-3xl font-semibold text-white font-mono tabular-nums">
                     {totalCount}
                   </p>
-                  <p className="mt-1 text-xs text-[#5C6678]">Cloud Firestore records</p>
+                  <p className="mt-1 text-xs text-[#5C6678]">Managed portfolio records</p>
                 </div>
 
                 <div className="bg-[#0D1017] border border-[#1E2636] rounded-xl p-5">
@@ -772,7 +738,7 @@ export default function App() {
                   <p className="mt-3 text-3xl font-semibold text-white font-mono tabular-nums">
                     {hiddenCount}
                   </p>
-                  <p className="mt-1 text-xs text-[#8B95A7]">Blocked from public reads</p>
+                  <p className="mt-1 text-xs text-[#8B95A7]">Hidden from public visitors</p>
                 </div>
               </div>
 
@@ -795,13 +761,13 @@ export default function App() {
 
                 {loadingData && videos.length === 0 ? (
                   <div className="px-5 py-12 text-center text-sm text-[#8B95A7]">
-                    Loading videos from Cloud Firestore...
+                    Loading portfolio videos...
                   </div>
                 ) : videos.length === 0 ? (
                   <div className="px-5 py-14 text-center space-y-3">
                     <p className="text-sm text-[#8B95A7]">
-                      Firestore has no portfolio videos yet. Add a video or load the 8 original
-                      EditPeak Studio videos.
+                      No portfolio videos yet. Add a video or load the 8 original EditPeak Studio
+                      videos.
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2.5">
                       <button
@@ -964,7 +930,7 @@ export default function App() {
                   Manage Videos
                 </h1>
                 <p className="mt-1 text-sm text-[#8B95A7]">
-                  Add, edit, hide, show, reorder, or delete videos in Cloud Firestore.
+                  Add, edit, hide, show, reorder, or delete portfolio videos.
                 </p>
               </div>
 
@@ -1019,7 +985,7 @@ export default function App() {
                   <div className="px-5 py-14 text-center space-y-3">
                     <p className="text-sm text-[#8B95A7]">
                       {videos.length === 0
-                        ? 'Your Firestore portfolio list is empty.'
+                        ? 'Your portfolio list is empty.'
                         : 'No videos match your current search or filter.'}
                     </p>
                     {videos.length === 0 ? (
@@ -1287,7 +1253,7 @@ export default function App() {
                   Order &amp; Preview
                 </h1>
                 <p className="mt-1 text-sm text-[#8B95A7]">
-                  Arrange the display order persisted in Cloud Firestore.
+                  Arrange the display order shown on the public portfolio.
                 </p>
               </div>
               <VideoOrderList
@@ -1299,20 +1265,17 @@ export default function App() {
             </>
           )}
 
-          {/* DATA & SECURITY */}
-          {section === 'data' && (
+          {/* SETTINGS & DATA */}
+          {section === 'settings' && (
             <AdminSettingsPanel
-              userEmail={currentUser?.email ?? null}
-              isPrimaryAdmin={isPrimaryAdmin}
+              userEmail={adminEmail}
+              envPasswordLocked={envPasswordLocked}
               videos={videos}
-              admins={admins}
               legacyVideos={legacyVideos}
               onMigrateLegacy={handleMigrateLegacy}
               onClearLegacy={() => setConfirmClearLegacy(true)}
               onSeedDefaults={handleSeedDefaults}
               onImportJson={handleImportJson}
-              onAddAdmin={handleAddAdmin}
-              onRemoveAdmin={handleRemoveAdmin}
             />
           )}
         </main>
@@ -1334,7 +1297,7 @@ export default function App() {
         title="Delete Video"
         description={
           videoToDelete
-            ? `Permanently remove "${videoToDelete.title}" from Cloud Firestore?`
+            ? `Permanently remove "${videoToDelete.title}" from your portfolio?`
             : ''
         }
         confirmLabel="Delete Video"
@@ -1348,7 +1311,7 @@ export default function App() {
         title="Delete Project"
         description={
           projectToDelete
-            ? `Permanently remove "${projectToDelete.title}" from Cloud Firestore?`
+            ? `Permanently remove "${projectToDelete.title}" from your portfolio?`
             : ''
         }
         confirmLabel="Delete Project"
@@ -1362,7 +1325,7 @@ export default function App() {
         title="Delete Service"
         description={
           serviceToDelete
-            ? `Permanently remove "${serviceToDelete.title}" from Cloud Firestore?`
+            ? `Permanently remove "${serviceToDelete.title}" from your portfolio?`
             : ''
         }
         confirmLabel="Delete Service"
@@ -1374,7 +1337,7 @@ export default function App() {
       <ConfirmDialog
         open={confirmClearLegacy}
         title="Clear Legacy LocalStorage Copy"
-        description="Only clear the local copy after confirming all videos have migrated to Cloud Firestore."
+        description="Only clear the local copy after confirming all videos have been imported."
         confirmLabel="Clear Local Copy"
         destructive
         onConfirm={() => {

@@ -104,7 +104,7 @@ export function ProjectsManager({
             Portfolio Projects
           </h1>
           <p className="mt-1 text-sm text-[#8B95A7]">
-            Manage structured client case studies stored securely in Cloud Firestore.
+            Manage structured client case studies for your portfolio.
           </p>
         </div>
         <button

@@ -105,14 +105,6 @@ export interface SiteContentData {
   status: PublishStatus;
 }
 
-export interface AdminRecord {
-  uid: string;
-  role: 'admin';
-  email: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export const PORTFOLIO_STORAGE_KEY = 'editpeak_portfolio_videos_v1';
 
 export const PRESET_CATEGORIES: string[] = [
